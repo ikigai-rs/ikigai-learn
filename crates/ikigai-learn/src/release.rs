@@ -1,9 +1,9 @@
 //! The release grant: a learner shares one part of their own record with one party.
 //!
-//! `urn:learn:release:enrollment:{n}:party:{p}` is an ATOM only the enrollment's learner writes,
+//! `urn:iki:learn:release:enrollment:id:{n}:party:id:{p}` is an ATOM only the enrollment's learner writes,
 //! naming the party (its principal, whose bare-hex BLAKE3 digest is `{p}`), the scopes it
 //! releases and when it expires. Deleting it revokes it. The four record views
-//! (`urn:learn:{scope}:enrollment:{n}`, and per exercise for a submission) answer the learner
+//! (`urn:iki:learn:{scope}:enrollment:id:{n}`, and per exercise for a submission) answer the learner
 //! always, and anyone else only while a release naming them covers that view and has not
 //! expired. The decision is made on every call from the release atom read through the kernel,
 //! never remembered: a cached view hangs from the release atom's golden thread, so the Delete
@@ -31,7 +31,7 @@
 //! can reach them.
 //!
 //! "Narrows, never widens" is enforced at the door: a Sink through
-//! `urn:learn:release:enrollment:{n}:party:{p}` that would add a scope or move the expiry later
+//! `urn:iki:learn:release:enrollment:id:{n}:party:id:{p}` that would add a scope or move the expiry later
 //! is a Conflict. It is not a property of the file. The learner's published grant writes
 //! `enrollment/{n}/release` on the state root, so the learner's own `urn:file:` Sink there can
 //! rewrite the atom directly, wider included. That is harmless: only the learner holds that
@@ -39,7 +39,7 @@
 //! exists so the learner sees a widening as a new release, not to protect anyone from them.
 //! No party, and no other grant this module publishes, writes there.
 //!
-//! The set `urn:learn:release:enrollment:{n}` lists the learner's releases on an enrollment
+//! The set `urn:iki:learn:release:enrollment:id:{n}` lists the learner's releases on an enrollment
 //! (each one's party, scopes and expiry) for the learner alone, so a host's devices-and-grants
 //! page lists and revokes releases through the door rather than reading `release/` around it.
 
@@ -57,9 +57,11 @@ use oxrdf::{NamedOrBlankNode, Term};
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 const TURTLE: &str = "text/turtle";
 const TEXT: &str = "text/plain";
+const MIGRATION_NOTICE: &str =
+    "ikigai-learn: migrating 0.1.0 release atoms; originals are backed up beside them.";
 
 /// The vocabulary the release and enrollment atoms use.
-pub const TERM: &str = "urn:learn:term:";
+pub const TERM: &str = "urn:iki:learn:term:";
 
 /// The capability that reads a release (the learner's own, or the party's).
 pub const CAP_RELEASE_READ: &str = "urn:cap:learn:release:read";
@@ -134,12 +136,12 @@ pub const NEVER_RELEASED: [&str; 5] = ["attempt", "response", "time", "draft", "
 
 /// The name of a release.
 pub fn release_name(enrollment: &str, party_key: &str) -> String {
-    format!("urn:learn:release:enrollment:{enrollment}:party:{party_key}")
+    format!("urn:iki:learn:release:enrollment:id:{enrollment}:party:id:{party_key}")
 }
 
 /// The name of an enrollment.
 pub fn enrollment_name(enrollment: &str) -> String {
-    format!("urn:learn:enrollment:id:{enrollment}")
+    format!("urn:iki:learn:enrollment:id:{enrollment}")
 }
 
 /// The `{p}` of a release to `principal`: the bare-hex BLAKE3 digest of its IRI.
@@ -243,8 +245,9 @@ fn values<'a>(
     ts: &'a [(String, String, Term)],
     subject: &'a str,
     local: &'a str,
+    term: &str,
 ) -> impl Iterator<Item = String> + 'a {
-    let predicate = format!("{TERM}{local}");
+    let predicate = format!("{term}{local}");
     ts.iter()
         .filter(move |(s, p, _)| s == subject && *p == predicate)
         .map(|(_, _, o)| match o {
@@ -257,11 +260,15 @@ fn values<'a>(
 /// Read a release atom back. Anything malformed fails closed: an atom that does not say
 /// exactly one party, one enrollment, one expiry and only known scopes releases nothing.
 pub fn parse_release(text: &str, enrollment: &str, key: &str) -> Result<Release> {
-    let name = release_name(enrollment, key);
-    let ts = triples(text, &name)?;
+    let canonical = release_name(enrollment, key);
+    let legacy = format!("urn:learn:release:enrollment:{enrollment}:party:{key}");
+    let ts = triples(text, &canonical)?;
+    let old = ts.iter().any(|(s, _, _)| s == &legacy);
+    let name = if old { legacy } else { canonical };
+    let term = if old { "urn:learn:term:" } else { TERM };
     let bad = |what: &str| Error::Endpoint(format!("the atom of <{name}> {what}"));
     let one = |local: &str| -> Result<String> {
-        let mut all: Vec<String> = values(&ts, &name, local).collect();
+        let mut all: Vec<String> = values(&ts, &name, local, term).collect();
         match all.len() {
             1 => Ok(all.remove(0)),
             0 => Err(bad(&format!("has no {local}"))),
@@ -272,12 +279,18 @@ pub fn parse_release(text: &str, enrollment: &str, key: &str) -> Result<Release>
     if party_key(&party) != key {
         return Err(bad("names a party whose key is not the one in its name"));
     }
-    if one("enrollment")? != enrollment_name(enrollment) {
+    if one("enrollment")?
+        != if old {
+            format!("urn:learn:enrollment:id:{enrollment}")
+        } else {
+            enrollment_name(enrollment)
+        }
+    {
         return Err(bad("names another enrollment"));
     }
     let expires = millis_of(&one("expires")?)
         .ok_or_else(|| bad("has an expiry that is not a UTC date-time"))?;
-    let scopes = values(&ts, &name, "scope")
+    let scopes = values(&ts, &name, "scope", term)
         .map(|s| Scope::parse(&s).map_err(|e| bad(&e)))
         .collect::<Result<BTreeSet<Scope>>>()?;
     if scopes.is_empty() {
@@ -293,9 +306,13 @@ pub fn parse_release(text: &str, enrollment: &str, key: &str) -> Result<Release>
 
 /// The learner an enrollment atom names.
 pub fn parse_learner(text: &str, enrollment: &str) -> Result<String> {
-    let name = enrollment_name(enrollment);
-    let ts = triples(text, &name)?;
-    let mut all: Vec<String> = values(&ts, &name, "learner").collect();
+    let canonical = enrollment_name(enrollment);
+    let ts = triples(text, &canonical)?;
+    let legacy = format!("urn:learn:enrollment:id:{enrollment}");
+    let old = ts.iter().any(|(s, _, _)| s == &legacy);
+    let name = if old { legacy } else { canonical };
+    let term = if old { "urn:learn:term:" } else { TERM };
+    let mut all: Vec<String> = values(&ts, &name, "learner", term).collect();
     if all.len() != 1 {
         return Err(Error::Endpoint(format!(
             "the atom of <{name}> does not name exactly one learner"
@@ -602,7 +619,7 @@ fn release_door() -> AsyncFnEndpoint {
 
 /// The name of an enrollment's release set: every release its learner has issued.
 pub fn release_set_name(enrollment: &str) -> String {
-    format!("urn:learn:release:enrollment:{enrollment}")
+    format!("urn:iki:learn:release:enrollment:id:{enrollment}")
 }
 
 /// The directory of an enrollment's release atoms, under the state root.
@@ -635,7 +652,7 @@ fn release_set_door() -> AsyncFnEndpoint {
         .title("The releases of an enrollment, for its learner")
         .summary(
             "Source: as Turtle, every release the enrollment's LEARNER has issued, each named as \
-             a member of the set (`urn:learn:term:release`) with its party, scopes and expiry; \
+             a member of the set (`urn:iki:learn:term:release`) with its party, scopes and expiry; \
              empty when there is none. Revoke one with a Delete of its name. Anyone but the \
              learner is Denied. Never cached: a release issued cuts only its own thread, so \
              every listing reads the releases afresh.",
@@ -678,6 +695,47 @@ async fn require_learner(inv: &Invocation<'_>, n: &str, who: &str, what: &str) -
     Err(Error::Denied(Denial::from(format!(
         "only the learner of enrollment {n} may {what} its releases, and {who} is not that learner"
     ))))
+}
+
+// A write may arrive before the host's startup migration. Preserve the old atom first.
+async fn migrate_before_write(inv: &Invocation<'_>, n: &str, key: &str) -> Result<()> {
+    let path = release_path(n, key);
+    let Some(rep) = read_atom(inv, &path).await? else {
+        return Ok(());
+    };
+    let text = std::str::from_utf8(&rep.bytes)
+        .map_err(|_| Error::Endpoint(format!("<urn:file:{path}> is not UTF-8")))?;
+    let old_name = format!("urn:learn:release:enrollment:{n}:party:{key}");
+    if !triples(text, &old_name)?
+        .iter()
+        .any(|(s, _, _)| s == &old_name)
+    {
+        return Ok(());
+    }
+    let old_release = parse_release(text, n, key)?;
+    let backup = format!("{path}.v0.1.0.bak");
+    match inv
+        .issue(
+            Request::new(Verb::Sink, file(&backup)?)
+                .with_arg("content", ArgRef::Inline(rep.bytes.clone()))
+                .with_arg("if-none-match", ArgRef::Inline(b"*".to_vec())),
+        )
+        .await
+    {
+        Ok(_) | Err(Error::Conflict(_)) => {}
+        Err(e) => return Err(e),
+    }
+    eprintln!("{MIGRATION_NOTICE}");
+    inv.issue(
+        Request::new(Verb::Sink, file(&path)?)
+            .with_arg("content", ArgRef::Inline(old_release.turtle().into_bytes()))
+            .with_arg(
+                "if-match",
+                ArgRef::Inline(rep.content_id().to_string().into_bytes()),
+            ),
+    )
+    .await?;
+    Ok(())
 }
 
 async fn issue(inv: &Invocation<'_>, n: &str, key: &str) -> Result<Representation> {
@@ -741,6 +799,7 @@ async fn issue(inv: &Invocation<'_>, n: &str, key: &str) -> Result<Representatio
             )));
         }
     }
+    migrate_before_write(inv, n, key).await?;
     let body = release.turtle();
     inv.issue(
         Request::new(Verb::Sink, file(&release_path(n, key))?)
@@ -799,12 +858,12 @@ fn view_door(scope: Scope) -> AsyncFnEndpoint {
             let rep = match read_atom(inv, &path).await? {
                 Some(rep) => rep,
                 None if scope == Scope::Completion => turtle(format!(
-                    "<urn:learn:completion:enrollment:{n}> <{TERM}complete> false .\n"
+                    "<urn:iki:learn:completion:enrollment:id:{n}> <{TERM}complete> false .\n"
                 )),
                 None => {
-                    let mut name = format!("urn:learn:{scope}:enrollment:{n}");
+                    let mut name = format!("urn:iki:learn:{scope}:enrollment:id:{n}");
                     if let Some(e) = &exercise {
-                        name.push_str(&format!(":exercise:{e}"));
+                        name.push_str(&format!(":exercise:name:{e}"));
                     }
                     return Err(Error::NotFound(name));
                 }
@@ -839,29 +898,47 @@ fn text(body: String) -> Representation {
 /// its crate's space name.
 pub fn space() -> EndpointSpace {
     let t = |s: &str| UriTemplate::parse(s).expect("a release template is valid");
-    EndpointSpace::new()
-        .bind(
-            t("urn:learn:release:enrollment:{n}:party:{p}"),
-            release_door(),
-        )
-        .bind(t("urn:learn:release:enrollment:{n}"), release_set_door())
-        .bind(
-            t("urn:learn:credential:enrollment:{n}"),
-            view_door(Scope::Credential),
-        )
-        .bind(
-            t("urn:learn:completion:enrollment:{n}"),
-            view_door(Scope::Completion),
-        )
-        .bind(
-            t("urn:learn:progress:enrollment:{n}"),
-            view_door(Scope::Progress),
-        )
-        .bind(
-            t("urn:learn:submission:enrollment:{n}:exercise:{e}"),
-            view_door(Scope::Submission),
-        )
-        .named(ikigai_core::space_iri("learn"))
+    use std::sync::Arc;
+    let mut space = EndpointSpace::new();
+    macro_rules! pair {
+        ($new:expr, $old:expr, $endpoint:expr) => {{
+            let endpoint: Arc<dyn ikigai_core::Endpoint> = Arc::new($endpoint);
+            space = space
+                .bind_arc(t($new), endpoint.clone())
+                .bind_arc(t($old), endpoint);
+        }};
+    }
+    pair!(
+        "urn:iki:learn:release:enrollment:id:{n}:party:id:{p}",
+        "urn:learn:release:enrollment:{n}:party:{p}",
+        release_door()
+    );
+    pair!(
+        "urn:iki:learn:release:enrollment:id:{n}",
+        "urn:learn:release:enrollment:{n}",
+        release_set_door()
+    );
+    pair!(
+        "urn:iki:learn:credential:enrollment:id:{n}",
+        "urn:learn:credential:enrollment:{n}",
+        view_door(Scope::Credential)
+    );
+    pair!(
+        "urn:iki:learn:completion:enrollment:id:{n}",
+        "urn:learn:completion:enrollment:{n}",
+        view_door(Scope::Completion)
+    );
+    pair!(
+        "urn:iki:learn:progress:enrollment:id:{n}",
+        "urn:learn:progress:enrollment:{n}",
+        view_door(Scope::Progress)
+    );
+    pair!(
+        "urn:iki:learn:submission:enrollment:id:{n}:exercise:name:{e}",
+        "urn:learn:submission:enrollment:{n}:exercise:{e}",
+        view_door(Scope::Submission)
+    );
+    space.named(ikigai_core::space_iri("learn"))
 }
 
 /// The published grant of an enrollment's learner: their releases, all four views, and on the
@@ -903,8 +980,98 @@ pub fn party_grant(release: &Release) -> Vec<String> {
     grant
 }
 
+/// Migrate 0.1.0 release atoms before serving writes. The host supplies authority to list,
+/// read and write the state root, and a filesystem with atomic conditional Sink support.
+/// Each original is backed up once alongside its release before its atomic replacement.
+/// Concurrent changes are refused rather than overwritten. Calling this again is safe.
+pub async fn migrate_legacy_releases(
+    kernel: &ikigai_core::Kernel,
+    capability: &ikigai_core::Capability,
+) -> Result<usize> {
+    async fn source(
+        kernel: &ikigai_core::Kernel,
+        cap: &ikigai_core::Capability,
+        path: &str,
+    ) -> Result<Option<Representation>> {
+        match kernel
+            .issue(Request::new(Verb::Source, file(path)?), cap)
+            .await
+        {
+            Ok(rep) => Ok(Some(rep)),
+            Err(Error::NotFound(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    async fn listing(
+        kernel: &ikigai_core::Kernel,
+        cap: &ikigai_core::Capability,
+        path: &str,
+    ) -> Result<Vec<String>> {
+        let Some(rep) = source(kernel, cap, path).await? else {
+            return Ok(Vec::new());
+        };
+        let text = String::from_utf8(rep.bytes)
+            .map_err(|_| Error::Endpoint(format!("<urn:file:{path}> is not UTF-8")))?;
+        Ok(text.lines().map(str::to_owned).collect())
+    }
+    let mut migrated = 0;
+    let mut announced = false;
+    for n in listing(kernel, capability, "enrollment").await? {
+        if !is_segment(&n) {
+            continue;
+        }
+        let dir = release_dir(&n);
+        for entry in listing(kernel, capability, &dir).await? {
+            let Some(key) = entry.strip_suffix(".ttl").filter(|k| is_key(k)) else {
+                continue;
+            };
+            let path = release_path(&n, key);
+            let Some(rep) = source(kernel, capability, &path).await? else {
+                continue;
+            };
+            let text = std::str::from_utf8(&rep.bytes)
+                .map_err(|_| Error::Endpoint(format!("<urn:file:{path}> is not UTF-8")))?;
+            let legacy_name = format!("urn:learn:release:enrollment:{n}:party:{key}");
+            let ts = triples(text, &legacy_name)?;
+            if !ts.iter().any(|(s, _, _)| s == &legacy_name) {
+                continue;
+            }
+            let release = parse_release(text, &n, key)?;
+            let backup = format!("{path}.v0.1.0.bak");
+            let backup_request = Request::new(Verb::Sink, file(&backup)?)
+                .with_arg("content", ArgRef::Inline(rep.bytes.clone()))
+                .with_arg("if-none-match", ArgRef::Inline(b"*".to_vec()));
+            match kernel.issue(backup_request, capability).await {
+                Ok(_) | Err(Error::Conflict(_)) => {}
+                Err(e) => return Err(e),
+            }
+            if !announced {
+                eprintln!("{MIGRATION_NOTICE}");
+                announced = true;
+            }
+            let request = Request::new(Verb::Sink, file(&path)?)
+                .with_arg("content", ArgRef::Inline(release.turtle().into_bytes()))
+                .with_arg(
+                    "if-match",
+                    ArgRef::Inline(rep.content_id().to_string().into_bytes()),
+                );
+            kernel.issue(request, capability).await?;
+            migrated += 1;
+        }
+    }
+    Ok(migrated)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn migration_notice_names_its_backup() {
+        assert_eq!(
+            super::MIGRATION_NOTICE,
+            "ikigai-learn: migrating 0.1.0 release atoms; originals are backed up beside them."
+        );
+    }
+
     use super::*;
 
     #[test]

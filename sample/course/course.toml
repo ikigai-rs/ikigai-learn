@@ -1,5 +1,5 @@
 # The sample course's release manifest: this module's own format, never Lectern's deck.toml.
-format = "urn:learn:manifest:v1"
+format = "urn:iki:learn:manifest:v1"
 name = "sample"
 title = "Learning to learn: a sample course"
 

@@ -44,7 +44,7 @@ fn a_completion_release_reads_completion_and_nothing_else() {
 
     let completion = h.text_as(&party, Verb::Source, &view("completion"), &[]);
     assert!(
-        completion.contains("<urn:learn:term:complete> true"),
+        completion.contains("<urn:iki:learn:term:complete> true"),
         "{completion}"
     );
 
@@ -303,7 +303,7 @@ fn completion_before_completing_is_a_value() {
     let answer = h.text_as(&party, Verb::Source, &view("completion"), &[]);
     assert_eq!(
         answer,
-        "<urn:learn:completion:enrollment:e1> <urn:learn:term:complete> false .\n"
+        "<urn:iki:learn:completion:enrollment:id:e1> <urn:iki:learn:term:complete> false .\n"
     );
 }
 
@@ -313,7 +313,7 @@ fn completion_before_completing_is_a_value() {
 fn the_learner_lists_their_releases_and_revokes_one_from_the_list() {
     let h = Host::new();
     let set = release::release_set_name(N);
-    assert_eq!(set, "urn:learn:release:enrollment:e1");
+    assert_eq!(set, "urn:iki:learn:release:enrollment:id:e1");
     assert_eq!(h.text_as(&h.learner(), Verb::Source, &set, &[]), "");
 
     h.release(EMPLOYER, "completion").unwrap();
@@ -330,7 +330,7 @@ fn the_learner_lists_their_releases_and_revokes_one_from_the_list() {
     for r in &both {
         assert!(
             listed.contains(&format!(
-                "<{set}> <urn:learn:term:release> <{}> .",
+                "<{set}> <urn:iki:learn:term:release> <{}> .",
                 release_iri(&r.party)
             )),
             "{listed}"
@@ -361,4 +361,141 @@ fn a_party_cannot_read_the_release_set() {
     // Nor list the directory around the door.
     let e = h.issue_as(&party, Verb::Source, "urn:file:enrollment/e1/release", &[]);
     assert!(matches!(e, Err(Error::Denied(_))), "{e:?}");
+}
+
+#[test]
+fn old_release_names_are_aliases_with_the_same_bytes() {
+    let h = Host::new();
+    h.release(EMPLOYER, "completion").unwrap();
+    let key = release::party_key(EMPLOYER);
+    let names = [
+        (
+            format!("urn:learn:release:enrollment:e1:party:{key}"),
+            release_iri(EMPLOYER),
+        ),
+        (
+            "urn:learn:release:enrollment:e1".into(),
+            release::release_set_name(N),
+        ),
+        (
+            "urn:learn:credential:enrollment:e1".into(),
+            view("credential"),
+        ),
+        (
+            "urn:learn:completion:enrollment:e1".into(),
+            view("completion"),
+        ),
+        ("urn:learn:progress:enrollment:e1".into(), view("progress")),
+        (
+            "urn:learn:submission:enrollment:e1:exercise:first".into(),
+            view("submission"),
+        ),
+    ];
+    for (old, new) in names {
+        assert_eq!(
+            h.text_as(&h.learner(), Verb::Source, &old, &[]),
+            h.text_as(&h.learner(), Verb::Source, &new, &[])
+        );
+    }
+}
+
+#[test]
+fn migrate_release_written_by_version_0_1_0() {
+    let h = Host::new();
+    let release = completion_release();
+    let key = release::party_key(EMPLOYER);
+    let path = release::release_path(N, &key);
+    let old = format!("<urn:learn:release:enrollment:e1:party:{key}> a <urn:learn:term:Release> ;\n  <urn:learn:term:enrollment> <urn:learn:enrollment:id:e1> ;\n  <urn:learn:term:party> <{EMPLOYER}> ;\n  <urn:learn:term:scope> \"completion\" ;\n  <urn:learn:term:expires> \"{EXPIRES}\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n");
+    h.seed(&path, &old);
+    assert_eq!(
+        h.text_as(
+            &h.party(&release),
+            Verb::Source,
+            &release_iri(EMPLOYER),
+            &[]
+        ),
+        release.turtle()
+    );
+    let migrate = || {
+        futures::executor::block_on(release::migrate_legacy_releases(
+            &h.kernel,
+            &Capability::root(),
+        ))
+    };
+    assert_eq!(migrate().unwrap(), 1);
+    assert_eq!(
+        h.text_as(
+            &Capability::root(),
+            Verb::Source,
+            &format!("urn:file:{path}.v0.1.0.bak"),
+            &[]
+        ),
+        old
+    );
+    assert_eq!(
+        h.text_as(
+            &Capability::root(),
+            Verb::Source,
+            &format!("urn:file:{path}"),
+            &[]
+        ),
+        release.turtle()
+    );
+    assert_eq!(migrate().unwrap(), 0);
+}
+
+#[test]
+fn a_write_preserves_a_legacy_release_even_without_startup_migration() {
+    let h = Host::new();
+    let key = release::party_key(EMPLOYER);
+    let path = release::release_path(N, &key);
+    let old = format!("<urn:learn:release:enrollment:e1:party:{key}> a <urn:learn:term:Release> ;\n  <urn:learn:term:enrollment> <urn:learn:enrollment:id:e1> ;\n  <urn:learn:term:party> <{EMPLOYER}> ;\n  <urn:learn:term:scope> \"completion\" ;\n  <urn:learn:term:expires> \"{EXPIRES}\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n");
+    h.seed(&path, &old);
+    h.seed(
+        &release::enrollment_path(N),
+        &format!("<urn:learn:enrollment:id:e1> <urn:learn:term:learner> <{LEARNER}> .\n"),
+    );
+    h.release(EMPLOYER, "completion").unwrap();
+    assert_eq!(
+        h.text_as(
+            &Capability::root(),
+            Verb::Source,
+            &format!("urn:file:{path}.v0.1.0.bak"),
+            &[]
+        ),
+        old
+    );
+    assert_eq!(
+        h.text_as(&h.learner(), Verb::Source, &release_iri(EMPLOYER), &[]),
+        completion_release().turtle()
+    );
+}
+
+#[test]
+fn old_release_names_support_write_and_delete() {
+    let h = Host::new();
+    let old = format!(
+        "urn:learn:release:enrollment:e1:party:{}",
+        release::party_key(EMPLOYER)
+    );
+    let created = h.text_as(
+        &h.learner(),
+        Verb::Sink,
+        &old,
+        &[
+            ("party", EMPLOYER),
+            ("scope", "completion"),
+            ("expires", EXPIRES),
+        ],
+    );
+    assert_eq!(
+        created,
+        h.text_as(&h.learner(), Verb::Source, &release_iri(EMPLOYER), &[])
+    );
+    let deleted = h.text_as(&h.learner(), Verb::Delete, &old, &[]);
+    assert_eq!(deleted, format!("revoked {}\n", release_iri(EMPLOYER)));
+    assert!(matches!(
+        h.issue_as(&h.learner(), Verb::Source, &release_iri(EMPLOYER), &[]),
+        Err(Error::NotFound(_))
+    ));
 }

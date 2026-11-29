@@ -43,6 +43,7 @@ and this file will say what has not been tested.
   learner (issuing, revoking or listing releases), a release that does not share a view or has expired, a reader holding no release, and a
   rewrite that would widen a release. Pinned word for word in `crates/ikigai-learn/tests/release.rs`.
 - **The revocation answer**, `revoked {release}`, plain text, pinned in the same file.
+- **The migration notice** (`crates/ikigai-learn/src/release.rs`): one standard-error line when old release atoms are migrated, stating that originals are backed up beside them, pinned in the release module's `migration_notice_names_its_backup` test.
 - **The release builder's refusals** (`tools/build_release.py`), one sentence each on standard
   error, prefixed `build_release:`, naming what was wrong and what to change: a URL `asset_base`
   (any scheme, or `//`), a unit whose source kind it does not know, a reveal deck whose
@@ -51,7 +52,7 @@ and this file will say what has not been tested.
   missing `course.toml` or format line, a unit listed twice or not at all, an unset or
   mismatched `LECTERN_COMMIT`, no Lectern in the running Python, Lectern failing on a unit, and
   a built page that loads anything from another host. `tools/test_build_release.py` pins the URL
-  `asset_base` (seven schemes), the CDN asset mode (set to `cdn`, and left unset), unknown kind, missing `deck.toml` and both `LECTERN_COMMIT` refusals word for
+  `asset_base` (seven schemes), the CDN asset mode (set to `cdn`, and left unset), unknown kind, missing `deck.toml`, invalid manifest format and both `LECTERN_COMMIT` refusals word for
   word, and the invalid-TOML and remote-load refusals by their fixed words around the detail
   they quote; the others are not pinned by a test.
 - **`tools/install_lectern.sh`'s refusals**: an unset or short `LECTERN_COMMIT`. Not pinned by a
@@ -123,6 +124,7 @@ output people read.
 
 ### Change history
 
+- 2026-11-28: document the release-atom migration notice and updated manifest format refusal.
 - 2026-11-26: first version, for the scaffold.
 - 2026-11-26: the release refusals and the revocation answer, pinned by tests.
 - 2026-11-26: the release set's refusal to anyone but the learner, pinned by tests.
