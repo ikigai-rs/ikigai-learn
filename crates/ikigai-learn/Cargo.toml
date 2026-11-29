@@ -28,6 +28,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 
+# IANA zones, parsed links and HTML escaping use shared implementations.
+chrono-tz = "0.10"
+htmlescape = "0.3"
+url = "2"
+
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 # Since getrandom 0.3.4 the `wasm_js` feature alone selects the browser backend: no rustflags.
 getrandom = { version = "0.3.4", features = ["wasm_js"] }

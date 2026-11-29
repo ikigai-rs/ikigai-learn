@@ -61,6 +61,16 @@ and this file will say what has not been tested.
 - **The course endpoints' error sentences** (`crates/ikigai-learn/src/course.rs`): a key that is
   not a name, a slide number that is not one, a form a unit does not have, a name in no built
   release. Their error kinds are pinned by `crates/ikigai-learn/tests/course.rs`, not their words.
+- **The teacher profile page** (`crates/ikigai-learn/src/teacher.rs`) is an English HTML
+  document with a title, a main landmark, a name heading, and labeled lists for topics,
+  links, and classes. The optional portrait is decorative beside the name. The page spells
+  out private visibility, no classes, and an unavailable class listing in text.
+  `crates/ikigai-learn/tests/teacher.rs` pins the document structure, link text,
+  escaped bio, and those status messages.
+- **The teacher profile refusals** tell the reader to check the profile address, sign in as
+  the bound person, fix the JSON or the named profile field, or ask the host to repair
+  the profile or catalog. The teacher integration tests pin those custom sentences and
+  check the kernel's missing-writer-scope refusal by error kind.
 - **A unit's `slides`, `outline` and `transcript` forms** are Lectern's output, served unchanged.
   Their accessibility is Lectern's and the author's; this crate has not evaluated it.
 
@@ -82,14 +92,17 @@ alignment alone; no terminal control characters from untrusted input; American E
 ## Conformance status
 
 No conformance claim. The output today is the release's refusal sentences and its plain-text
-and Turtle answers, the builder's refusal sentences, and the sample course's Lectern forms, which
-no one has evaluated; no page presents the sentences yet.
+and Turtle answers, the builder's refusal sentences, the teacher profile page and its refusal sentences, and the sample course's Lectern forms,
+which no one has evaluated.
 
 ## Evidence
 
 | Check | Result | Evidence |
 |---|---|---|
 | Refusal sentences pinned by tests | Pass, in part | the release refusals, word for word, in `crates/ikigai-learn/tests/release.rs`; the builder's, word for word, in `tools/test_build_release.py`; the course endpoints' by error kind only |
+| Teacher profile structure, labels, status text, and custom refusals | Pass | `cargo test --test teacher` |
+| Teacher profile checked in a browser and by an automated engine | Pass | HTML fixture from `TEACHER_A11Y_FIXTURE=1 cargo test --test teacher the_page_has_semantics -- --nocapture`. Playwright 1.60.0 with Chromium 148.0.7778.96 exercised forward and backward Tab order and reflow at 320 CSS px. axe-core 4.11.1 reported 15 passes, zero violations and zero incomplete results for the selected WCAG A and AA tags. |
+| Teacher profile read by a screen reader | Blocked | No screen-reader session was run. |
 | Unit forms checked in a browser and by an automated engine | Blocked | the sample's forms exist but have not been checked |
 | Unit forms read by a screen reader | Blocked | no screen-reader session has been run |
 
@@ -125,6 +138,7 @@ output people read.
 
 ### Change history
 
+- 2026-11-28: document the teacher profile page, its refusals, and browser fixture checks.
 - 2026-11-28: document the release-atom migration notice and updated manifest format refusal.
 - 2026-11-26: first version, for the scaffold.
 - 2026-11-26: the release refusals and the revocation answer, pinned by tests.

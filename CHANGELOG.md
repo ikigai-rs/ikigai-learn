@@ -2,6 +2,9 @@
 
 ## 0.2.0
 
+- Add gonk-bound teacher profiles, a class-listing HTML page, and the persistent teacher IRI
+  alias. Hosts opt in by provisioning teacher IDs and installing the teacher space and grants.
+
 - Change resource names and vocabulary to `urn:iki:learn:` with keyed partitions. The built
   0.1.0 resource names remain deprecated aliases through this release, scheduled for removal in
   0.3.0. Existing `urn:cap:learn:` capabilities retain the ecosystem spelling.
