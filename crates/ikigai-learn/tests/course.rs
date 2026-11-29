@@ -73,7 +73,7 @@ fn a_release_resolves_from_its_tag_to_its_slides() {
     );
     let (media, outline) = get(
         &k,
-        "urn:iki:learn:unit:name:intro:release:id:v1:form:outline",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:name:outline",
         &reader(),
     )
     .unwrap();
@@ -81,7 +81,7 @@ fn a_release_resolves_from_its_tag_to_its_slides() {
     assert!(outline.contains("# Welcome"));
     let (_, transcript) = get(
         &k,
-        "urn:iki:learn:unit:name:intro:release:id:v1:form:transcript",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:name:transcript",
         &reader(),
     )
     .unwrap();
@@ -103,14 +103,14 @@ fn each_slide_names_its_source_file_and_number() {
     for (u, n, file, at) in expect {
         let slide = json(
             &k,
-            &format!("urn:iki:learn:slide:unit:{u}:release:id:v1:number:{n}"),
+            &format!("urn:iki:learn:slide:unit:name:{u}:release:id:v1:number:{n}"),
         );
         assert_eq!(slide["source"], file, "{u} {n}");
         assert_eq!(slide["sourceSlide"], at, "{u} {n}");
         assert_eq!(
             slide["html"],
             format!(
-                "urn:iki:learn:unit:name:{u}:release:id:v1:form:slides#/{}",
+                "urn:iki:learn:unit:name:{u}:release:id:v1:form:name:slides#/{}",
                 n - 1
             )
         );
@@ -123,8 +123,8 @@ fn the_answers_are_cacheable() {
     for iri in [
         "urn:iki:learn:course:id:sample:release:id:v1",
         "urn:iki:learn:unit:name:recall:release:id:v1",
-        "urn:iki:learn:unit:name:recall:release:id:v1:form:slides",
-        "urn:iki:learn:slide:unit:recall:release:id:v1:number:2",
+        "urn:iki:learn:unit:name:recall:release:id:v1:form:name:slides",
+        "urn:iki:learn:slide:unit:name:recall:release:id:v1:number:2",
     ] {
         get(&k, iri, &reader()).unwrap();
         let request = Request::new(Verb::Source, Iri::parse(iri).unwrap());
@@ -138,8 +138,8 @@ fn the_caller_needs_both_scopes_the_doors_declare() {
     let iris = [
         "urn:iki:learn:course:id:sample:release:id:v1",
         "urn:iki:learn:unit:name:intro:release:id:v1",
-        "urn:iki:learn:unit:name:intro:release:id:v1:form:slides",
-        "urn:iki:learn:slide:unit:intro:release:id:v1:number:1",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:name:slides",
+        "urn:iki:learn:slide:unit:name:intro:release:id:v1:number:1",
     ];
     let none = Capability::root().attenuate(["urn:cap:other"]);
     // The course read alone, without the file read on the store: refused.
@@ -174,8 +174,8 @@ fn unknown_names_are_not_found_and_bad_keys_are_refused() {
     for iri in [
         "urn:iki:learn:course:id:nope:release:id:v1",
         "urn:iki:learn:unit:name:intro:release:id:v9",
-        "urn:iki:learn:slide:unit:intro:release:id:v1:number:4",
-        "urn:iki:learn:unit:name:intro:release:id:v1:form:handout",
+        "urn:iki:learn:slide:unit:name:intro:release:id:v1:number:4",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:name:handout",
     ] {
         assert!(
             matches!(get(&k, iri, &reader()), Err(Error::NotFound(_))),
@@ -183,8 +183,8 @@ fn unknown_names_are_not_found_and_bad_keys_are_refused() {
         );
     }
     for iri in [
-        "urn:iki:learn:slide:unit:intro:release:id:v1:number:0",
-        "urn:iki:learn:slide:unit:intro:release:id:v1:number:01",
+        "urn:iki:learn:slide:unit:name:intro:release:id:v1:number:0",
+        "urn:iki:learn:slide:unit:name:intro:release:id:v1:number:01",
         "urn:iki:learn:unit:name:..:release:id:v1",
     ] {
         assert!(
@@ -213,19 +213,19 @@ fn old_course_names_are_aliases_with_the_same_bytes() {
         ),
         (
             "urn:learn:unit:name:intro:release:v1:form:slides",
-            "urn:iki:learn:unit:name:intro:release:id:v1:form:slides",
+            "urn:iki:learn:unit:name:intro:release:id:v1:form:name:slides",
         ),
         (
             "urn:learn:unit:name:intro:release:v1:form:outline",
-            "urn:iki:learn:unit:name:intro:release:id:v1:form:outline",
+            "urn:iki:learn:unit:name:intro:release:id:v1:form:name:outline",
         ),
         (
             "urn:learn:unit:name:intro:release:v1:form:transcript",
-            "urn:iki:learn:unit:name:intro:release:id:v1:form:transcript",
+            "urn:iki:learn:unit:name:intro:release:id:v1:form:name:transcript",
         ),
         (
             "urn:learn:slide:unit:intro:release:v1:number:1",
-            "urn:iki:learn:slide:unit:intro:release:id:v1:number:1",
+            "urn:iki:learn:slide:unit:name:intro:release:id:v1:number:1",
         ),
     ] {
         assert_eq!(
@@ -233,4 +233,16 @@ fn old_course_names_are_aliases_with_the_same_bytes() {
             get(&k, new, &reader()).unwrap()
         );
     }
+}
+
+#[test]
+fn canonical_templates_key_form_and_unit_partitions() {
+    assert_eq!(
+        ikigai_learn::course::FORM_TEMPLATE,
+        "urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}"
+    );
+    assert_eq!(
+        ikigai_learn::course::SLIDE_TEMPLATE,
+        "urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}"
+    );
 }

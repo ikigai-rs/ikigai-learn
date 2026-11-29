@@ -42,6 +42,7 @@ and this file will say what has not been tested.
   not a UTC date-time or has passed, a release to the learner themselves, a caller who is not the
   learner (issuing, revoking or listing releases), a release that does not share a view or has expired, a reader holding no release, and a
   rewrite that would widen a release. Pinned word for word in `crates/ikigai-learn/tests/release.rs`.
+- **The migration refusal** names the unreadable release file and asks the operator to restore or remove it, then rerun the migration; pinned in `crates/ikigai-learn/tests/release.rs`.
 - **The revocation answer**, `revoked {release}`, plain text, pinned in the same file.
 - **The migration notice** (`crates/ikigai-learn/src/release.rs`): one standard-error line when old release atoms are migrated, stating that originals are backed up beside them, pinned in the release module's `migration_notice_names_its_backup` test.
 - **The release builder's refusals** (`tools/build_release.py`), one sentence each on standard

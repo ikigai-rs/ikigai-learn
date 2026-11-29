@@ -14,8 +14,8 @@
 //! |---|---|---|
 //! | `urn:iki:learn:course:id:{c}:release:id:{r}` | `{r}/course/{c}/manifest.toml` | JSON: modules, each an ordered list of unit names |
 //! | `urn:iki:learn:unit:name:{u}:release:id:{r}` | `{r}/unit/{u}/unit.toml`, `assembled.md` | JSON: the source kind, its forms and slides |
-//! | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:{f}` | `slides/index.html`, `outline.md` | the face itself |
-//! | `urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}` | `{r}/unit/{u}/assembled.md` | JSON: the source file and slide number, and the HTML face |
+//! | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | `slides/index.html`, `outline.md` | the face itself |
+//! | `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` | `{r}/unit/{u}/assembled.md` | JSON: the source file and slide number, and the HTML face |
 use ikigai_core::{
     ArgSpec, AsyncFnEndpoint, Description, EndpointSpace, Error, FailureClass, Invocation, Iri,
     ReprType, Representation, Result, UriTemplate, Verb,
@@ -35,9 +35,9 @@ pub const COURSE_TEMPLATE: &str = "urn:iki:learn:course:id:{c}:release:id:{r}";
 /// The unit-at-a-release template.
 pub const UNIT_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}";
 /// A face of a unit's build.
-pub const FORM_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}:form:{f}";
+pub const FORM_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}";
 /// One slide of a unit at a release.
-pub const SLIDE_TEMPLATE: &str = "urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}";
+pub const SLIDE_TEMPLATE: &str = "urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}";
 
 /// The manifest format this module reads (`course.toml`'s `format` line).
 pub const MANIFEST_FORMAT: &str = "urn:iki:learn:manifest:v1";
@@ -470,13 +470,13 @@ fn unit<'a>(
         let forms: serde_json::Map<_, _> = kind
             .forms()
             .iter()
-            .map(|(f, _, _)| (f.to_string(), json!(format!("{base}:form:{f}"))))
+            .map(|(f, _, _)| (f.to_string(), json!(format!("{base}:form:name:{f}"))))
             .collect();
         let slides: Vec<_> = slides(&assembled)
             .iter()
             .map(|s| {
                 format!(
-                    "urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{}",
+                    "urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{}",
                     s.number
                 )
             })
@@ -539,12 +539,12 @@ fn slide<'a>(
             )));
         };
         Ok(json_repr(json!({
-            "@id": format!("urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}"),
+            "@id": format!("urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}"),
             "unit": unit_iri(u, r),
             "number": n,
             "source": s.source,
             "sourceSlide": s.source_slide,
-            "html": format!("{}:form:slides#/{}", unit_iri(u, r), n - 1),
+            "html": format!("{}:form:name:slides#/{}", unit_iri(u, r), n - 1),
         })))
     })
 }

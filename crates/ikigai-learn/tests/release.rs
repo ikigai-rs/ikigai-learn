@@ -407,6 +407,7 @@ fn migrate_release_written_by_version_0_1_0() {
     let path = release::release_path(N, &key);
     let old = format!("<urn:learn:release:enrollment:e1:party:{key}> a <urn:learn:term:Release> ;\n  <urn:learn:term:enrollment> <urn:learn:enrollment:id:e1> ;\n  <urn:learn:term:party> <{EMPLOYER}> ;\n  <urn:learn:term:scope> \"completion\" ;\n  <urn:learn:term:expires> \"{EXPIRES}\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n");
     h.seed(&path, &old);
+    h.seed(&format!("{path}.v0.1.0.bak"), &old);
     assert_eq!(
         h.text_as(
             &h.party(&release),
@@ -442,6 +443,27 @@ fn migrate_release_written_by_version_0_1_0() {
         release.turtle()
     );
     assert_eq!(migrate().unwrap(), 0);
+    // A downgraded host can rewrite the old shape after the first migration.
+    h.seed(&path, &old);
+    assert_eq!(migrate().unwrap(), 1);
+    assert_eq!(
+        h.text_as(
+            &Capability::root(),
+            Verb::Source,
+            &format!("urn:file:{path}"),
+            &[]
+        ),
+        release.turtle()
+    );
+    assert_eq!(
+        h.text_as(
+            &Capability::root(),
+            Verb::Source,
+            &format!("urn:file:{path}.v0.1.0.bak"),
+            &[]
+        ),
+        old
+    );
 }
 
 #[test]
@@ -498,4 +520,23 @@ fn old_release_names_support_write_and_delete() {
         h.issue_as(&h.learner(), Verb::Source, &release_iri(EMPLOYER), &[]),
         Err(Error::NotFound(_))
     ));
+}
+
+#[test]
+fn migration_names_the_file_and_fix_for_a_malformed_atom() {
+    let h = Host::new();
+    let key = release::party_key(EMPLOYER);
+    let path = release::release_path(N, &key);
+    h.seed(
+        &path,
+        &format!(
+            "<urn:learn:release:enrollment:e1:party:{key}> <urn:learn:term:party> <{EMPLOYER}> .\n"
+        ),
+    );
+    let error = futures::executor::block_on(release::migrate_legacy_releases(
+        &h.kernel,
+        &Capability::root(),
+    ))
+    .unwrap_err();
+    assert!(error.to_string().contains(&format!("cannot migrate <urn:file:{path}>: restore or remove that file, then rerun the migration")), "{error}");
 }

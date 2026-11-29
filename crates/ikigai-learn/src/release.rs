@@ -1032,11 +1032,16 @@ pub async fn migrate_legacy_releases(
             let text = std::str::from_utf8(&rep.bytes)
                 .map_err(|_| Error::Endpoint(format!("<urn:file:{path}> is not UTF-8")))?;
             let legacy_name = format!("urn:learn:release:enrollment:{n}:party:{key}");
-            let ts = triples(text, &legacy_name)?;
+            let migration_error = |_| {
+                Error::Endpoint(format!(
+                "cannot migrate <urn:file:{path}>: restore or remove that file, then rerun the migration"
+            ))
+            };
+            let ts = triples(text, &legacy_name).map_err(migration_error)?;
             if !ts.iter().any(|(s, _, _)| s == &legacy_name) {
                 continue;
             }
-            let release = parse_release(text, &n, key)?;
+            let release = parse_release(text, &n, key).map_err(migration_error)?;
             let backup = format!("{path}.v0.1.0.bak");
             let backup_request = Request::new(Verb::Sink, file(&backup)?)
                 .with_arg("content", ArgRef::Inline(rep.bytes.clone()))

@@ -45,18 +45,18 @@ Names are singular, the type first, and every partition is by a named key.
 |---|---|
 | `urn:iki:learn:unit:name:{u}` | a unit: an authored Lectern deck or Book chapter, read through ikigai-fs or ikigai-repo |
 | `urn:iki:learn:unit:name:{u}:release:id:{r}` | **built.** The unit at a release's git tag, with its declared source kind (`lectern-deck`; `mdbook-chapter` planned), the Lectern commit that built it, its forms and its slides; cacheable forever |
-| `urn:iki:learn:unit:name:{u}:release:id:{r}:form:{f}` | **built.** A face of the unit's build at a release: `slides` (Lectern's reveal HTML), `outline` and `transcript` (Lectern's outline) |
-| `urn:iki:learn:unit:name:{u}:form:{f}` | the unit as `slides` (HTML), `page` (an article), `transcript` (prose, notes and diagram descriptions, for screen readers and audio) or `handout` (PDF) |
-| `urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}` | **built.** One slide at a release, 1-based, citable by feedback and the tutor, naming its source file and slide number; its HTML face is the slides form plus `#/{n-1}` |
-| `urn:iki:learn:slide:unit:{u}:range:{spec}` | a slide range in Lectern's `#1-3,14` grammar |
-| `urn:iki:learn:lift:unit:{u}` | the unit's structure as RDF: ikigai-markdown's lift plus a Lectern mapping |
-| `urn:iki:learn:question:unit:{u}:id:{q}` | a question authored inline (choice, exact, short answer, or a check script) |
-| `urn:iki:learn:key:question:{q}`, `urn:iki:learn:key:exercise:name:{e}` | an answer key; a reviewed exercise's key is sealed, readable only under `urn:cap:learn:key:read:course:{c}` |
+| `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | **built.** A face of the unit's build at a release: `slides` (Lectern's reveal HTML), `outline` and `transcript` (Lectern's outline) |
+| `urn:iki:learn:unit:name:{u}:form:name:{f}` | the unit as `slides` (HTML), `page` (an article), `transcript` (prose, notes and diagram descriptions, for screen readers and audio) or `handout` (PDF) |
+| `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` | **built.** One slide at a release, 1-based, citable by feedback and the tutor, naming its source file and slide number; its HTML face is the slides form plus `#/{n-1}` |
+| `urn:iki:learn:slide:unit:name:{u}:range:{spec}` | a slide range in Lectern's `#1-3,14` grammar |
+| `urn:iki:learn:lift:unit:name:{u}` | the unit's structure as RDF: ikigai-markdown's lift plus a Lectern mapping |
+| `urn:iki:learn:question:unit:name:{u}:id:{q}` | a question authored inline (choice, exact, short answer, or a check script) |
+| `urn:iki:learn:key:question:id:{q}`, `urn:iki:learn:key:exercise:name:{e}` | an answer key; a reviewed exercise's key is sealed, readable only under `urn:cap:learn:key:read:course:{c}` |
 | `urn:iki:learn:exercise:name:{e}` | an exercise: the task, the prediction to write first, whether an agent may help (`allowed`, `draft-only`, `none`), the evidence that counts as done, the rubric |
 | `urn:iki:learn:check:exercise:name:{e}:name:{k}` | a check, as an ikigai-script resource |
 | `urn:iki:learn:course:id:{c}` | a course; its public persistent IRI is `https://iriref.org/learn/course/id/{course}` |
 | `urn:iki:learn:course:id:{c}:release:id:{r}` | **built.** A course release: its manifest at a git tag, its modules in order, each an ordered list of unit names at the release |
-| `urn:iki:learn:rule:course:{c}:name:{n}` | a mastery rule, as data |
+| `urn:iki:learn:rule:course:id:{c}:name:{n}` | a mastery rule, as data |
 | `urn:iki:learn:schedule:name:{s}` | a review schedule, as data |
 
 ### The learner's space
@@ -67,11 +67,11 @@ Names are singular, the type first, and every partition is by a named key.
 | `urn:iki:learn:student:id:{student}:certificate` | the student's certificate list, readable by that student; public persistent IRI `https://iriref.org/learn/student/id/{student}/certificate` |
 | `urn:iki:learn:student:id:{student}:certificate:id:{cert}` | a certificate the student sets to PUBLISHED or UNPUBLISHED; only a published certificate answers anyone else. Public persistent IRI `https://iriref.org/learn/student/id/{student}/certificate/id/{cert}` |
 | `urn:iki:learn:learner:id:{l}` | a learner: a principal (a passkey for a person, a certificate for their agent) |
-| `urn:iki:learn:enroll:course:{c}` | the enroll Sink: writes an enrollment, creates a named ledger with an opaque name, and seeds one item per exercise |
+| `urn:iki:learn:enroll:course:id:{c}` | the enroll Sink: writes an enrollment, creates a named ledger with an opaque name, and seeds one item per exercise |
 | `urn:iki:learn:enrollment:id:{n}` | an enrollment atom |
-| `urn:iki:learn:response:enrollment:id:{n}:question:{q}:id:{r}` | a response, append-only |
-| `urn:iki:learn:result:submission:{s}:check:{k}` | a check's result, cached by submission digest and check version |
-| `urn:iki:learn:verdict:submission:{s}` | the verdict: a person's, then the checks', then `pending` |
+| `urn:iki:learn:response:enrollment:id:{n}:question:id:{q}:id:{r}` | a response, append-only |
+| `urn:iki:learn:result:submission:id:{s}:check:name:{k}` | a check's result, cached by submission digest and check version |
+| `urn:iki:learn:verdict:submission:id:{s}` | the verdict: a person's, then the checks', then `pending` |
 | `urn:iki:learn:review:enrollment:id:{n}:date:{d}` | the review queue for a day: a composition |
 | `urn:iki:learn:next:enrollment:id:{n}` | the next thing to work on: a composition |
 | `urn:iki:learn:release:enrollment:id:{n}` | **built.** The release set: for the learner alone, a Turtle listing of each release on the enrollment (its party, scopes and expiry), which a devices-and-grants page lists and revokes from; never cached |
@@ -95,8 +95,8 @@ keep the ecosystem's `urn:cap:learn:` spelling, so existing capability grants re
 |---|---|
 | `urn:learn:course:name:{c}:release:{r}` | `urn:iki:learn:course:id:{c}:release:id:{r}` |
 | `urn:learn:unit:name:{u}:release:{r}` | `urn:iki:learn:unit:name:{u}:release:id:{r}` |
-| `urn:learn:unit:name:{u}:release:{r}:form:{f}` | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:{f}` |
-| `urn:learn:slide:unit:{u}:release:{r}:number:{n}` | `urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}` |
+| `urn:learn:unit:name:{u}:release:{r}:form:{f}` | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` |
+| `urn:learn:slide:unit:{u}:release:{r}:number:{n}` | `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` |
 | `urn:learn:release:enrollment:{n}` | `urn:iki:learn:release:enrollment:id:{n}` |
 | `urn:learn:release:enrollment:{n}:party:{p}` | `urn:iki:learn:release:enrollment:id:{n}:party:id:{p}` |
 | `urn:learn:credential:enrollment:{n}` | `urn:iki:learn:credential:enrollment:id:{n}` |
@@ -167,7 +167,7 @@ storing nothing. A slide is named from the assembled deck's `---` boundaries (ou
 fences, as Lectern splits them) and the first `<!-- @from PATH slide=N -->` in it.
 
 **A departure, said plainly:** the form and slide names carry the release,
-`urn:iki:learn:unit:name:{u}:release:id:{r}:form:{f}` and `urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}`,
+`urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` and `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}`,
 because without the release key a slide cannot resolve, or cache, for good.
 
 | Capability | What it allows |
