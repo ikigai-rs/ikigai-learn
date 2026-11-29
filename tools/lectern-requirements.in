@@ -1,0 +1,11 @@
+# Lectern 0.2.0's runtime dependencies, as its pyproject.toml lists them at the pinned commit
+# (ffde44f2bbbca4b7b8f65051a6ef278c1beee918, the merge of lectern-slides PR 14).
+typer>=0.12
+pydantic>=2.6
+python-frontmatter>=1.1
+jinja2>=3.1
+starlette>=0.37
+uvicorn>=0.30
+watchfiles>=0.21
+# Its build backend, so lectern installs with --no-build-isolation from the locked set.
+hatchling

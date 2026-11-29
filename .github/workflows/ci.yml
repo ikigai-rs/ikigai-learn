@@ -10,3 +10,26 @@ jobs:
     uses: ikigai-rs/.github/.github/workflows/rust.yml@main
     with:
       wasm-lib: true
+  # The release builder: Lectern at a pinned commit (lectern-slides PR 14's merge, which
+  # vendors reveal.js), dependencies hash-locked, built twice; both builds must equal the
+  # committed sample release byte for byte. No PDF here (it needs Playwright and Chromium).
+  release:
+    name: release builder (Lectern at the pin)
+    runs-on: ubuntu-24.04
+    env:
+      LECTERN_COMMIT: ffde44f2bbbca4b7b8f65051a6ef278c1beee918
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: install Lectern at the pinned commit, dependencies from the hash-locked file
+        run: PYTHON=python tools/install_lectern.sh "$RUNNER_TEMP/lectern"
+      - name: the builder's refusals, word for word
+        run: '"$RUNNER_TEMP/lectern/bin/python" tools/test_build_release.py'
+      - name: build the sample release twice; both must equal sample/release byte for byte
+        run: |
+          py="$RUNNER_TEMP/lectern/bin/python"
+          "$py" tools/build_release.py sample/course v1 "$RUNNER_TEMP/a"
+          "$py" tools/build_release.py sample/course v1 "$RUNNER_TEMP/b"
+          diff -r "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
+          diff -r "$RUNNER_TEMP/a" sample/release
