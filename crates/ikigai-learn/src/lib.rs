@@ -1,8 +1,8 @@
 //! Self-paced courses as ikigai resources.
 //!
-//! Mostly a scaffold. Two parts are built: [`release`], the grant a learner issues over their
-//! own record, and [`course`], stage W1: a course release built by Lectern at a git tag, served
-//! under its own capability.
+//! The built parts include [`release`], the grant a learner issues over their
+//! own record, [`course`], a course release built by Lectern at a git tag, and [`teacher`],
+//! a profile and class listing bound to a gonk person.
 //! A course is a list of names, a learner's work is a ledger, review is a tuplespace, and progress is a question the kernel answers, never stored state. Every name
 //! lives under [`NAMESPACE`], singular and type first, partitioned by named keys
 //! (`urn:iki:learn:unit:name:{u}`, `urn:iki:learn:course:id:{c}:release:id:{r}`). The repository's
@@ -19,5 +19,6 @@ pub const NAMESPACE: &str = "urn:iki:learn:";
 
 pub mod course;
 pub mod release;
+pub mod teacher;
 
 pub use release::{space, Release, Scope};

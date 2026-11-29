@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+- Add gonk-bound teacher profiles, a class-listing HTML page, and the persistent teacher IRI
+  alias. Hosts opt in by provisioning teacher IDs and installing the teacher space and grants.
+
 ## 0.2.0
 
 - Change resource names and vocabulary to `urn:iki:learn:` with keyed partitions. The built
