@@ -4,7 +4,7 @@ Self-paced courses as resources for [ikigai](https://github.com/ikigai-rs): a co
 names, a learner's work is a [gonk](https://github.com/ikigai-rs/ikigai-gonk) ledger, review is a
 tuplespace, and progress is a question the kernel answers, never stored state.
 
-Everything a course is made of has a name under `urn:learn:`. A unit is an authored Markdown file
+Everything a course is made of has a name under `urn:iki:learn:`. A unit is an authored Markdown file
 (a [Lectern](https://github.com/bsletten/lectern-slides) deck or a Book chapter) that an author
 writes in git and a learner never writes. A release pins a course to a git tag, so everything in it
 resolves the same way for years and caches for good. A learner's answers, submissions and notes are
@@ -14,7 +14,6 @@ decides which graphs exist, so there is nothing to filter afterward.
 Status: **the release grant is built** (`ikigai_learn::release`, ledger #4151), and **stage W1
 is built** (`ikigai_learn::course`, `tools/build_release.py`, ledger #4458): a course release
 built by Lectern at a git tag, served as the course, unit, form and slide names marked below.
-Its builder is blocked on one thing, said below: Lectern's reveal pages load reveal.js from a CDN.
 Everything else in the map below is the plan, tracked as ledger #4142 and its children.
 
 ## What the design encodes
@@ -44,39 +43,77 @@ Names are singular, the type first, and every partition is by a named key.
 
 | Name | What it is |
 |---|---|
-| `urn:learn:unit:name:{u}` | a unit: an authored Lectern deck or Book chapter, read through ikigai-fs or ikigai-repo |
-| `urn:learn:unit:name:{u}:release:{r}` | **built.** The unit at a release's git tag, with its declared source kind (`lectern-deck`; `mdbook-chapter` planned), the Lectern commit that built it, its forms and its slides; cacheable forever |
-| `urn:learn:unit:name:{u}:release:{r}:form:{f}` | **built.** A face of the unit's build at a release: `slides` (Lectern's reveal HTML), `outline` and `transcript` (Lectern's outline) |
-| `urn:learn:unit:name:{u}:form:{f}` | the unit as `slides` (HTML), `page` (an article), `transcript` (prose, notes and diagram descriptions, for screen readers and audio) or `handout` (PDF) |
-| `urn:learn:slide:unit:{u}:release:{r}:number:{n}` | **built.** One slide at a release, 1-based, citable by feedback and the tutor, naming its source file and slide number; its HTML face is the slides form plus `#/{n-1}` |
-| `urn:learn:slide:unit:{u}:range:{spec}` | a slide range in Lectern's `#1-3,14` grammar |
-| `urn:learn:lift:unit:{u}` | the unit's structure as RDF: ikigai-markdown's lift plus a Lectern mapping |
-| `urn:learn:question:unit:{u}:id:{q}` | a question authored inline (choice, exact, short answer, or a check script) |
-| `urn:learn:key:question:{q}`, `urn:learn:key:exercise:{e}` | an answer key; a reviewed exercise's key is sealed, readable only under `urn:cap:learn:key:read:course:{c}` |
-| `urn:learn:exercise:name:{e}` | an exercise: the task, the prediction to write first, whether an agent may help (`allowed`, `draft-only`, `none`), the evidence that counts as done, the rubric |
-| `urn:learn:check:exercise:{e}:name:{k}` | a check, as an ikigai-script resource |
-| `urn:learn:course:name:{c}:release:{r}` | **built.** A course release: its manifest at a git tag, its modules in order, each an ordered list of unit names at the release |
-| `urn:learn:rule:course:{c}:name:{n}` | a mastery rule, as data |
-| `urn:learn:schedule:name:{s}` | a review schedule, as data |
+| `urn:iki:learn:unit:name:{u}` | a unit: an authored Lectern deck or Book chapter, read through ikigai-fs or ikigai-repo |
+| `urn:iki:learn:unit:name:{u}:release:id:{r}` | **built.** The unit at a release's git tag, with its declared source kind (`lectern-deck`; `mdbook-chapter` planned), the Lectern commit that built it, its forms and its slides; cacheable forever |
+| `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | **built.** A face of the unit's build at a release: `slides` (Lectern's reveal HTML), `outline` and `transcript` (Lectern's outline) |
+| `urn:iki:learn:unit:name:{u}:form:name:{f}` | the unit as `slides` (HTML), `page` (an article), `transcript` (prose, notes and diagram descriptions, for screen readers and audio) or `handout` (PDF) |
+| `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` | **built.** One slide at a release, 1-based, citable by feedback and the tutor, naming its source file and slide number; its HTML face is the slides form plus `#/{n-1}` |
+| `urn:iki:learn:slide:unit:name:{u}:range:{spec}` | a slide range in Lectern's `#1-3,14` grammar |
+| `urn:iki:learn:lift:unit:name:{u}` | the unit's structure as RDF: ikigai-markdown's lift plus a Lectern mapping |
+| `urn:iki:learn:question:unit:name:{u}:id:{q}` | a question authored inline (choice, exact, short answer, or a check script) |
+| `urn:iki:learn:key:question:id:{q}`, `urn:iki:learn:key:exercise:name:{e}` | an answer key; a reviewed exercise's key is sealed, readable only under `urn:cap:learn:key:read:course:{c}` |
+| `urn:iki:learn:exercise:name:{e}` | an exercise: the task, the prediction to write first, whether an agent may help (`allowed`, `draft-only`, `none`), the evidence that counts as done, the rubric |
+| `urn:iki:learn:check:exercise:name:{e}:name:{k}` | a check, as an ikigai-script resource |
+| `urn:iki:learn:course:id:{c}` | a course; its public persistent IRI is `https://iriref.org/learn/course/id/{course}` |
+| `urn:iki:learn:course:id:{c}:release:id:{r}` | **built.** A course release: its manifest at a git tag, its modules in order, each an ordered list of unit names at the release |
+| `urn:iki:learn:rule:course:id:{c}:name:{n}` | a mastery rule, as data |
+| `urn:iki:learn:schedule:name:{s}` | a review schedule, as data |
 
 ### The learner's space
 
 | Name | What it is |
 |---|---|
-| `urn:learn:learner:id:{l}` | a learner: a principal (a passkey for a person, a certificate for their agent) |
-| `urn:learn:enroll:course:{c}` | the enroll Sink: writes an enrollment, creates a named ledger with an opaque name, and seeds one item per exercise |
-| `urn:learn:enrollment:id:{n}` | an enrollment atom |
-| `urn:learn:response:enrollment:{n}:question:{q}:id:{r}` | a response, append-only |
-| `urn:learn:result:submission:{s}:check:{k}` | a check's result, cached by submission digest and check version |
-| `urn:learn:verdict:submission:{s}` | the verdict: a person's, then the checks', then `pending` |
-| `urn:learn:review:enrollment:{n}:date:{d}` | the review queue for a day: a composition |
-| `urn:learn:next:enrollment:{n}` | the next thing to work on: a composition |
-| `urn:learn:release:enrollment:{n}` | **built.** The release set: for the learner alone, a Turtle listing of each release on the enrollment (its party, scopes and expiry), which a devices-and-grants page lists and revokes from; never cached |
-| `urn:learn:release:enrollment:{n}:party:{p}` | **built.** A release: part of the learner's record shared with one party (`{p}` is the bare-hex BLAKE3 digest of the party's principal), with its scopes and expiry. An atom only the learner writes (Sink), which a rewrite may only narrow; Delete revokes it |
-| `urn:learn:credential:enrollment:{n}` | **built.** The `credential` view: the issued credential |
-| `urn:learn:completion:enrollment:{n}` | **built.** The `completion` view: complete or not, and when |
-| `urn:learn:progress:enrollment:{n}` | **built.** The `progress` view: mastery per unit and the verdict per exercise |
-| `urn:learn:submission:enrollment:{n}:exercise:{e}` | **built.** The `submission` view: the work submitted for one exercise |
+| `urn:iki:learn:student:id:{student}` | a student, with an opaque id that is never a name or email; public persistent IRI `https://iriref.org/learn/student/id/{student}` |
+| `urn:iki:learn:student:id:{student}:certificate` | the student's certificate list, readable by that student; public persistent IRI `https://iriref.org/learn/student/id/{student}/certificate` |
+| `urn:iki:learn:student:id:{student}:certificate:id:{cert}` | a certificate the student sets to PUBLISHED or UNPUBLISHED; only a published certificate answers anyone else. Public persistent IRI `https://iriref.org/learn/student/id/{student}/certificate/id/{cert}` |
+| `urn:iki:learn:learner:id:{l}` | a learner: a principal (a passkey for a person, a certificate for their agent) |
+| `urn:iki:learn:enroll:course:id:{c}` | the enroll Sink: writes an enrollment, creates a named ledger with an opaque name, and seeds one item per exercise |
+| `urn:iki:learn:enrollment:id:{n}` | an enrollment atom |
+| `urn:iki:learn:response:enrollment:id:{n}:question:id:{q}:id:{r}` | a response, append-only |
+| `urn:iki:learn:result:submission:id:{s}:check:name:{k}` | a check's result, cached by submission digest and check version |
+| `urn:iki:learn:verdict:submission:id:{s}` | the verdict: a person's, then the checks', then `pending` |
+| `urn:iki:learn:review:enrollment:id:{n}:date:{d}` | the review queue for a day: a composition |
+| `urn:iki:learn:next:enrollment:id:{n}` | the next thing to work on: a composition |
+| `urn:iki:learn:release:enrollment:id:{n}` | **built.** The release set: for the learner alone, a Turtle listing of each release on the enrollment (its party, scopes and expiry), which a devices-and-grants page lists and revokes from; never cached |
+| `urn:iki:learn:release:enrollment:id:{n}:party:id:{p}` | **built.** A release: part of the learner's record shared with one party (`{p}` is the bare-hex BLAKE3 digest of the party's principal), with its scopes and expiry. An atom only the learner writes (Sink), which a rewrite may only narrow; Delete revokes it |
+| `urn:iki:learn:credential:enrollment:id:{n}` | **built.** The `credential` view: the issued credential |
+| `urn:iki:learn:completion:enrollment:id:{n}` | **built.** The `completion` view: complete or not, and when |
+| `urn:iki:learn:progress:enrollment:id:{n}` | **built.** The `progress` view: mastery per unit and the verdict per exercise |
+| `urn:iki:learn:submission:enrollment:id:{n}:exercise:name:{e}` | **built.** The `submission` view: the work submitted for one exercise |
+
+
+The student and certificate resources are planned for the credential work. Their public IRIs
+are the intended persistent identifiers; this repository does not register them.
+
+### Deprecated 0.1.0 names
+
+These built names remain aliases in 0.2.0 and are scheduled for removal in 0.3.0. Each maps to
+the corresponding canonical name above, and both answer the same bytes. The capability names
+keep the ecosystem's `urn:cap:learn:` spelling, so existing capability grants remain valid.
+
+| Deprecated alias | Canonical name |
+|---|---|
+| `urn:learn:course:name:{c}:release:{r}` | `urn:iki:learn:course:id:{c}:release:id:{r}` |
+| `urn:learn:unit:name:{u}:release:{r}` | `urn:iki:learn:unit:name:{u}:release:id:{r}` |
+| `urn:learn:unit:name:{u}:release:{r}:form:{f}` | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` |
+| `urn:learn:slide:unit:{u}:release:{r}:number:{n}` | `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` |
+| `urn:learn:release:enrollment:{n}` | `urn:iki:learn:release:enrollment:id:{n}` |
+| `urn:learn:release:enrollment:{n}:party:{p}` | `urn:iki:learn:release:enrollment:id:{n}:party:id:{p}` |
+| `urn:learn:credential:enrollment:{n}` | `urn:iki:learn:credential:enrollment:id:{n}` |
+| `urn:learn:completion:enrollment:{n}` | `urn:iki:learn:completion:enrollment:id:{n}` |
+| `urn:learn:progress:enrollment:{n}` | `urn:iki:learn:progress:enrollment:id:{n}` |
+| `urn:learn:submission:enrollment:{n}:exercise:{e}` | `urn:iki:learn:submission:enrollment:id:{n}:exercise:name:{e}` |
+
+0.2.0 also reads the deprecated `urn:learn:manifest:v1` format and old `urn:learn:term:`
+release and enrollment atoms. New atoms and manifests use `urn:iki:learn:`. Before serving an
+upgraded state root, hosts call `release::migrate_legacy_releases(&kernel, &capability)` with
+permission to list, read and write the state root. It backs up each original release beside it
+as `.ttl.v0.1.0.bak` before an atomic conditional replacement, refuses concurrent changes, and
+is safe to rerun. A release write also migrates that release if the startup migration was not
+run. The migration requires a file space supporting atomic conditional writes; ikigai-fs's wasm
+backend refuses those writes, so migrate the state root on a supporting host before using it there.
+Change consumers of returned names and vocabulary to the canonical names before 0.3.0. Update
+course manifests to `urn:iki:learn:manifest:v1`; old manifests remain readable in 0.2.0.
 
 Mastery and progress are compositions too: stored SPARQL or s-expression programs over one
 learner's atoms, so an answer recomputes one learner's progress and nobody else's.
@@ -95,7 +132,7 @@ NotFound (an unknown course, unit or release), InvalidArgument (a malformed answ
 ## Course releases: built by Lectern at a git tag
 
 A course is authored in git: a manifest, `course.toml` (this module's own format,
-`format = "urn:learn:manifest:v1"`, never Lectern's `deck.toml`), naming the modules in order,
+`format = "urn:iki:learn:manifest:v1"`, never Lectern's `deck.toml`), naming the modules in order,
 each an ordered list of units, and each unit's source kind and directory. TOML because the
 builder reads it with Python's standard `tomllib`, the crate with the wasm-clean `toml` parser,
 and authors already write TOML for Lectern.
@@ -130,7 +167,7 @@ storing nothing. A slide is named from the assembled deck's `---` boundaries (ou
 fences, as Lectern splits them) and the first `<!-- @from PATH slide=N -->` in it.
 
 **A departure, said plainly:** the form and slide names carry the release,
-`urn:learn:unit:name:{u}:release:{r}:form:{f}` and `urn:learn:slide:unit:{u}:release:{r}:number:{n}`,
+`urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` and `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}`,
 because without the release key a slide cannot resolve, or cache, for good.
 
 | Capability | What it allows |
@@ -145,7 +182,7 @@ learner's shared record, does not read a course.
 ## Releases: sharing part of a record
 
 A learner shares part of their own record with another party by issuing a release
-(`urn:learn:release:enrollment:{n}:party:{p}`) with one or more scopes and an expiry:
+(`urn:iki:learn:release:enrollment:id:{n}:party:id:{p}`) with one or more scopes and an expiry:
 
 | Scope | What the party reads |
 |---|---|
@@ -170,7 +207,7 @@ That rule is enforced at the door, not by the file: the learner's grant writes
 rewrite a release atom directly, wider included. That is harmless, since only the learner holds
 that write and the learner may always delete and reissue; no party's grant writes there.
 
-The learner lists their releases on an enrollment at `urn:learn:release:enrollment:{n}`: Turtle
+The learner lists their releases on an enrollment at `urn:iki:learn:release:enrollment:id:{n}`: Turtle
 naming each release as a member of the set, with its party, scopes and expiry. A host's
 devices-and-grants page shows that listing beside the principal's other grants and revokes a
 release with a Delete of its name, so it goes through the door rather than reading
@@ -204,7 +241,7 @@ release, and ikigai-fs's path ACL enforces the grant on the state root.
 Under the state root a host mounts as `urn:file:` (ikigai-fs), one directory per enrollment:
 `enrollment/{n}/enrollment.ttl` (its learner), `enrollment/{n}/release/{p}.ttl`, and one record
 file per view (`credential.json`, `completion.ttl`, `progress.ttl`, `submission/{e}.ttl`). The atoms
-use the vocabulary `urn:learn:term:` (`Release`, `enrollment`, `party`, `scope`, `expires`,
+use the vocabulary `urn:iki:learn:term:` (`Release`, `enrollment`, `party`, `scope`, `expires`,
 `learner`, `complete`), which this module owns.
 
 **A departure, said plainly:** until the mastery and completion compositions are built, the

@@ -1,12 +1,12 @@
 # Working in this repository
 
-`ikigai-learn` is a scaffold today: self-paced courses as ikigai resources under `urn:learn:`.
+`ikigai-learn` is a scaffold today: self-paced courses as ikigai resources under `urn:iki:learn:`.
 These rules are for every agent and every person working here. `CLAUDE.md` is a link to this file.
 
 - **The README's resource map is the contract.** A change that departs from it says so and why,
   and updates the map in the same pull request.
 - **Names are singular, the type first, and every partition is by a named key**:
-  `urn:learn:unit:name:{u}`, never `urn:learn:units` or `urn:learn:unit:{u}`.
+  `urn:iki:learn:unit:name:{u}`, never `urn:iki:learn:units` or `urn:iki:learn:unit:{u}`.
 - **Progress is a question, never stored state.** Mastery, progress, `next` and the review queue
   are compositions over one learner's atoms. Nothing marks a page "read".
 - **A wrong answer is a value, never a refusal**, so a review stays cacheable.

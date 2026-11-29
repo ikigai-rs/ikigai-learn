@@ -11,10 +11,10 @@ pull request to land with the code that uses them.
 - **Wrap (W).** [Lectern](https://github.com/bsletten/lectern-slides) stays the authoring tool and
   the renderer.
   - *Stage W1:* a release is built by running `lectern` in CI at the release's git tag. Its outputs
-    (reveal HTML, the outline, the PDF) and its assembled provenance become `urn:learn:*`
+    (reveal HTML, the outline, the PDF) and its assembled provenance become `urn:iki:learn:*`
     resources.
   - *Stage W2:* the assembly moves into names. Units, slides, ranges and partials resolve through
-    the kernel as `urn:learn:*`, and Lectern's renderer stays, run by a render worker.
+    the kernel as `urn:iki:learn:*`, and Lectern's renderer stays, run by a render worker.
 - **Native (N).** A Rust module, either a new `ikigai-lectern` repository or a part of this crate,
   that parses Lectern Markdown, assembles in the kernel and renders reveal HTML itself.
 
@@ -77,7 +77,7 @@ exercise's task, rubric and agent policy sit beside the deck as data.
 
 Composition is the same model in both paths, and it belongs to this module, not to Lectern:
 
-- A **course release** (`urn:learn:course:name:{c}:release:{r}`) is a manifest at a git tag. It
+- A **course release** (`urn:iki:learn:course:id:{c}:release:id:{r}`) is a manifest at a git tag. It
   holds an ordered list of modules, and each module holds an ordered list of unit names.
   `deck.toml`'s `slides = [...]` already has this shape one level down: a unit is a list of
   slide sources.
@@ -87,7 +87,7 @@ Composition is the same model in both paths, and it belongs to this module, not 
   syntax shared by both kinds. That rules out making them a Lectern feature alone.
 - **Reuse.** A unit is reused across courses by naming it in more than one manifest. A slide is
   reused within a deck through Lectern's `file#1-3,14` include, and across courses through its
-  name, `urn:learn:slide:unit:{u}:number:{n}`. The number is 1-based, matching Lectern's range
+  name, `urn:iki:learn:slide:unit:name:{u}:number:{n}`. The number is 1-based, matching Lectern's range
   grammar.
 - **Release by git tag.** ikigai-repo reads the unit sources at the tag, so a release resolves
   the same way for good and caches forever.
@@ -110,19 +110,19 @@ the kernel), not within one.
 The same in both paths:
 
 1. A git tag on the course repository triggers CI, which builds every unit at the tag.
-2. The outputs are stored as resources: `…:release:{r}`, the `form:{f}` faces (`slides`, `page`,
-   `transcript`, `handout`), and one `slide:unit:{u}:number:{n}` per slide, named from the
+2. The outputs are stored as resources: `…:release:id:{r}`, the `form:{f}` faces (`slides`, `page`,
+   `transcript`, `handout`), and one `slide:unit:name:{u}:number:{n}` per slide, named from the
    assembled `---` boundaries and their first `@from`.
 3. A slide's HTML face is the unit's reveal page plus a fragment. reveal.js counts from zero by
    default (Lectern sets `hash: true` and leaves `hashOneBasedIndex` unset), so slide `n` is
    `#/{n-1}`.
 
-`urn:learn:` names are kernel-local. They do not resolve on the open web. People and credentials
+`urn:iki:learn:` names are kernel-local. They do not resolve on the open web. People and credentials
 reach a release through persistent names that ikigai-name resolves, both claimed in its registry
 with a `redirect` strategy whose target is the current host:
 
 - an IRI on iriref.org, for example `https://iriref.org/learn/course/{c}/release/{r}`
-- a URN through urnid.org, for example `urn:urnid:learn:course:{c}:release:{r}`
+- a URN through urnid.org, for example `urn:urnid:learn:course:{c}:release:id:{r}`
 
 The exact prefixes are proposals for Brian to claim. A credential from ikigai-credential cites the
 persistent name, never a host URL.
@@ -211,7 +211,7 @@ cannot (in the browser or under wasm), or the seam fix being declined upstream o
    path in the course repository served only under the key capability?
 3. Should questions render in Lectern's preview, through a small upstream feature, or only
    through ikigai?
-4. Which iriref.org and urnid.org prefixes should the course, unit and credential names claim?
+4. Which persistent prefixes should unit names claim? Course, student and certificate IRIs are specified in the README resource map.
 
 ## Reproducing the measurements
 
