@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.2 (unreleased)
+
+- Add class offerings with per-class permissions, persistent pages, course and teacher
+  listings, and a clock-aware catalog. Hosts opt in with the class space and its storage
+  grants. Existing course, release, and teacher files do not change.
+
+## 0.2.1
 
 - Add gonk-bound teacher profiles, a class-listing HTML page, and the persistent teacher IRI
   alias. Hosts opt in by provisioning teacher IDs and installing the teacher space and grants.

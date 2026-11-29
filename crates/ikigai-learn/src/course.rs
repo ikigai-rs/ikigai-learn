@@ -329,13 +329,8 @@ fn endpoint(
     .with_description(d)
 }
 
-/// A key bound from the request: a name that is also one path segment of the store.
-fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
-    let value = inv
-        .bindings
-        .get(var)
-        .ok_or_else(|| Error::MissingArgument(var.into()))?;
-    let ok = !value.is_empty()
+pub(crate) fn is_key(value: &str) -> bool {
+    !value.is_empty()
         && !value.contains("..")
         && value
             .chars()
@@ -343,8 +338,16 @@ fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
             .is_some_and(|c| c.is_ascii_alphanumeric())
         && value
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
-    if ok {
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// A key bound from the request: a name that is also one path segment of the store.
+fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
+    let value = inv
+        .bindings
+        .get(var)
+        .ok_or_else(|| Error::MissingArgument(var.into()))?;
+    if is_key(value) {
         Ok(value)
     } else {
         Err(Error::InvalidArgument {

@@ -72,6 +72,15 @@ and this file will say what has not been tested.
   the profile or catalog. Private and missing profiles use the same address sentence for
   non-owners. Each size limit has its own sentence naming the limit and what to shorten. The teacher integration tests pin those custom sentences and
   check the kernel's missing-writer-scope refusal by error kind.
+- **The class page** (`crates/ikigai-learn/src/class.rs`) is an English HTML document with a
+  title, a main landmark, a class heading, and labeled details and lists. The five dimensions
+  are words, the schedule labels distinguish UTC times from the class time zone, and the terms
+  are escaped plain-text paragraphs under their own heading. The class integration tests pin
+  this structure and verify that the persistent alias serves the same page.
+- **The class refusals** name the next action in words for an unreadable class address, a
+  missing teacher permission, unsupported operations, malformed or oversized class data,
+  a damaged stored class, or an unconfigured catalog clock. `crates/ikigai-learn/tests/class.rs`
+  pins the custom sentences and checks the kernel's missing-writer-scope refusal by error kind.
 - **A unit's `slides`, `outline` and `transcript` forms** are Lectern's output, served unchanged.
   Their accessibility is Lectern's and the author's; this crate has not evaluated it.
 
@@ -93,7 +102,8 @@ alignment alone; no terminal control characters from untrusted input; American E
 ## Conformance status
 
 No conformance claim. The output today is the release's refusal sentences and its plain-text
-and Turtle answers, the builder's refusal sentences, the teacher profile page and its refusal sentences, and the sample course's Lectern forms,
+and Turtle answers, the builder's refusal sentences, teacher and class pages and their refusal
+sentences, and the sample course's Lectern forms,
 which no one has evaluated.
 
 ## Evidence
@@ -104,6 +114,9 @@ which no one has evaluated.
 | Teacher profile structure, labels, status text, and custom refusals | Pass | `cargo test --test teacher` |
 | Teacher profile checked in a browser and by an automated engine | Pass | HTML fixture from `TEACHER_A11Y_FIXTURE=1 cargo test --test teacher the_page_has_semantics -- --nocapture`. Playwright 1.60.0 with Chromium 148.0.7778.96 exercised forward and backward Tab order and reflow at 320 CSS px. axe-core 4.11.1 reported 15 passes, zero violations and zero incomplete results for the selected WCAG A and AA tags. |
 | Teacher profile read by a screen reader | Blocked | No screen-reader session was run. |
+| Class page structure, terms, labels, and custom refusals | Pass | `cargo test --test class` |
+| Class page checked in a browser and by an automated engine | Pass | HTML fixture from `CLASS_A11Y_FIXTURE=1 cargo test --test class the_page_presents_terms -- --nocapture`. Playwright 1.60.0 with Chromium 159.0.8154.6 verified headings, terms, 320 CSS px reflow, and keyboard scrolling. axe-core 4.11.1 reported 11 passes, zero violations, and zero incomplete results for the selected WCAG A and AA tags. |
+| Class page read by a screen reader | Blocked | No screen-reader session was run. |
 | Unit forms checked in a browser and by an automated engine | Blocked | the sample's forms exist but have not been checked |
 | Unit forms read by a screen reader | Blocked | no screen-reader session has been run |
 
@@ -139,6 +152,7 @@ output people read.
 
 ### Change history
 
+- 2026-11-28: document the class page, its refusals, and browser fixture checks.
 - 2026-11-28: document the teacher profile page, its refusals, and browser fixture checks.
 - 2026-11-28: document the release-atom migration notice and updated manifest format refusal.
 - 2026-11-26: first version, for the scaffold.
