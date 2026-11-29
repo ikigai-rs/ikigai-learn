@@ -68,8 +68,9 @@ and this file will say what has not been tested.
   `crates/ikigai-learn/tests/teacher.rs` pins the document structure, link text,
   escaped bio, and those status messages.
 - **The teacher profile refusals** tell the reader to check the profile address, sign in as
-  the bound person, fix the JSON or the named profile field, or ask the host to repair
-  the profile or catalog. The teacher integration tests pin those custom sentences and
+  the bound person to edit, fix the JSON or the named profile field, or ask the host to repair
+  the profile or catalog. Private and missing profiles use the same address sentence for
+  non-owners. Each size limit has its own sentence naming the limit and what to shorten. The teacher integration tests pin those custom sentences and
   check the kernel's missing-writer-scope refusal by error kind.
 - **A unit's `slides`, `outline` and `transcript` forms** are Lectern's output, served unchanged.
   Their accessibility is Lectern's and the author's; this crate has not evaluated it.

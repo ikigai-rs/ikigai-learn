@@ -24,7 +24,7 @@ const MISSING: &str = "Check the teacher profile address and try again.";
 const CORRUPT: &str = "Ask the host to repair the stored teacher profile.";
 const BAD_CLASSES: &str = "Ask the host to repair the teacher's class listing.";
 const WRITE_DENIED: &str = "Sign in as the bound teacher with permission to edit this profile.";
-const READ_DENIED: &str = "Sign in as the bound teacher to view this private profile.";
+const MAX_CONTENT_BYTES: usize = 64 * 1024;
 const INVALID_PROFILE: &str = "Supply a JSON profile with a display name, bio, topics, links, time zone, and publication setting.";
 
 /// The catalog's read capability, delegated to the profile page but not to its caller.
@@ -77,7 +77,7 @@ pub fn name(id: &str) -> String {
 
 /// HTML form name.
 pub fn page_name(id: &str) -> String {
-    format!("{PREFIX}{id}:form:page")
+    format!("{PREFIX}{id}:form:name:page")
 }
 
 /// The stable public name, served as an alias of the HTML face on a wired host.
@@ -134,6 +134,60 @@ fn text_label(text: &str) -> bool {
 
 impl Profile {
     fn validate(&self) -> Result<()> {
+        if self.display_name.chars().count() > 200 {
+            return Err(invalid(
+                "display_name",
+                "Use no more than 200 characters for the display name.",
+            ));
+        }
+        if self.bio.chars().count() > 10_000 {
+            return Err(invalid(
+                "bio",
+                "Use no more than 10,000 characters for the bio.",
+            ));
+        }
+        if self.topics.len() > 32 {
+            return Err(invalid("topics", "List no more than 32 topics."));
+        }
+        if self.topics.iter().any(|topic| topic.chars().count() > 100) {
+            return Err(invalid(
+                "topics",
+                "Use no more than 100 characters per topic.",
+            ));
+        }
+        if self.links.len() > 16 {
+            return Err(invalid("links", "List no more than 16 links."));
+        }
+        if self
+            .links
+            .iter()
+            .any(|link| link.label.chars().count() > 200)
+        {
+            return Err(invalid(
+                "links",
+                "Use no more than 200 characters per link label.",
+            ));
+        }
+        if self
+            .links
+            .iter()
+            .any(|link| link.href.chars().count() > 2_048)
+        {
+            return Err(invalid(
+                "links",
+                "Use no more than 2,048 characters per link address.",
+            ));
+        }
+        if self
+            .photo_asset
+            .as_deref()
+            .is_some_and(|path| path.chars().count() > 256)
+        {
+            return Err(invalid(
+                "photo_asset",
+                "Use no more than 256 characters for the photo asset path.",
+            ));
+        }
         if !text_label(&self.display_name) {
             return Err(invalid(
                 "display_name",
@@ -258,8 +312,15 @@ async fn save(inv: &Invocation<'_>, id: &str, person: &str) -> Result<Representa
     if inv.capability.principal() != Some(person) {
         return Err(Error::Denied(WRITE_DENIED.into()));
     }
-    let profile: Profile = serde_json::from_slice(inv.inline_arg("content")?)
-        .map_err(|_| invalid("content", INVALID_PROFILE))?;
+    let content = inv.inline_arg("content")?;
+    if content.len() > MAX_CONTENT_BYTES {
+        return Err(invalid(
+            "content",
+            "Keep the profile JSON at or below 64 KiB (65,536 bytes).",
+        ));
+    }
+    let profile: Profile =
+        serde_json::from_slice(content).map_err(|_| invalid("content", INVALID_PROFILE))?;
     profile.validate()?;
     let body = json(&profile)?;
     inv.issue_granted(
@@ -377,13 +438,13 @@ async fn answer(inv: &Invocation<'_>, id: &str, page: bool) -> Result<Representa
     let rep = read(inv, &profile_path(id)).await?;
     let profile: Profile =
         serde_json::from_slice(&rep.bytes).map_err(|_| Error::Endpoint(CORRUPT.into()))?;
+    let owner = inv.capability.principal() == Some(&person);
+    if !profile.public && !owner {
+        return Err(Error::NotFound(MISSING.into()));
+    }
     profile
         .validate()
         .map_err(|_| Error::Endpoint(CORRUPT.into()))?;
-    let owner = inv.capability.principal() == Some(&person);
-    if !profile.public && !owner {
-        return Err(Error::Denied(READ_DENIED.into()));
-    }
     if page {
         let classes = classes(inv, id, owner).await?;
         Ok(render(id, &profile, classes))

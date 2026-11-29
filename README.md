@@ -64,7 +64,7 @@ Names are singular, the type first, and every partition is by a named key.
 | Name | What it is |
 |---|---|
 | `urn:iki:learn:teacher:id:{t}` | **Built.** JSON profile with display name, bio, photo asset, topics, links, time zone, and publication setting. Bound to a gonk person, whose IRI is returned only to that person. |
-| `urn:iki:learn:teacher:id:{t}:form:page` | **Built.** HTML profile and class listing. Anonymous visitors may read a published profile and see only listed classes. The teacher can also see their private profile and their unlisted and private classes. |
+| `urn:iki:learn:teacher:id:{t}:form:name:page` | **Built.** HTML profile and class listing. Anonymous visitors may read a published profile and see only listed classes. The teacher can also see their private profile and their unlisted and private classes. |
 | `https://iriref.org/learn/teacher/id/{t}` | **Built in the teacher space.** The persistent IRI and canonical link for that page. Serving it on the public web requires deployment routing. |
 | `urn:iki:learn:class:id:{k}` | A class offering. Its persistent IRI is `https://iriref.org/learn/class/id/{k}`. |
 | `urn:iki:learn:class:teacher:id:{t}` | Class catalog composition consumed by the teacher page. The class space owns it. |
@@ -205,6 +205,9 @@ not to public readers and not as a file grant. The teacher writes with a Sink at
 and a JSON `content` body containing `display_name`, `bio` (plain text), optional `photo_asset`
 (a host-served image under `/assets/`), `topics` (strings), `links` (objects with `label` and
 `href`, HTTPS without credentials), `time_zone` (IANA name), and an explicit Boolean `public`.
+The Sink rejects JSON over 64 KiB before parsing. It accepts up to 200 characters for the display
+name, 10,000 for the bio, 32 topics of up to 100 characters each, and 16 links with labels up to
+200 characters and addresses up to 2,048. A photo asset path can be up to 256 characters.
 The Sink replaces the editable atom at `urn:file:teacher/{t}/profile.json`. It never writes the
 person binding. Do not grant direct access to these files to profile readers or writers.
 
@@ -216,6 +219,9 @@ classes. A missing provider displays “Class listings are not available.” Lea
 second list in the teacher profile or query live availability. The profile and page follow the
 kernel's golden threads, so a profile write invalidates both faces and catalog changes cut the
 page's dependency when the catalog supplies a cacheable answer.
+
+Non-owners get the same NotFound reply for a private profile as for a missing profile, whether
+reading the atom, page, or persistent alias.
 
 Deployments route the public persistent path to this space without changing the IRI when
 the serving host changes. This crate does not configure iriref.org. Serve public requests under

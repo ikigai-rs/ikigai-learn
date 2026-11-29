@@ -222,7 +222,9 @@ fn the_page_has_semantics_and_lists_only_public_classes_for_visitors() {
         .to_string(),
     );
     let visitor = public();
-    let page = h.read(&visitor, &teacher::page_name(ID)).unwrap();
+    let page_iri = "urn:iki:learn:teacher:id:t1:form:name:page";
+    let page = h.read(&visitor, page_iri).unwrap();
+    assert_eq!(teacher::page_name(ID), page_iri);
     if std::env::var_os("TEACHER_A11Y_FIXTURE").is_some() {
         println!("{page}");
     }
@@ -281,6 +283,22 @@ fn making_the_profile_private_cuts_public_atom_page_and_alias_caches() {
         teacher::page_name(ID),
         teacher::persistent_iri(ID),
     ];
+    let non_owner = public().with_principal(OTHER).unwrap();
+    let missing = |cap, name: &str| {
+        let error = h.read(cap, name).unwrap_err();
+        match error {
+            Error::NotFound(message) => message,
+            other => panic!("Expected NotFound for {name}, got {other}"),
+        }
+    };
+    for name in &names {
+        for cap in [&visitor, &non_owner] {
+            assert_eq!(
+                missing(cap, name),
+                "Check the teacher profile address and try again."
+            );
+        }
+    }
     h.bind(ID, PERSON);
     h.write(&owner(), ID, &profile(true)).unwrap();
     assert!(h
@@ -295,14 +313,12 @@ fn making_the_profile_private_cuts_public_atom_page_and_alias_caches() {
     for name in &names {
         assert!(!h.cached(&visitor, name));
         h.read(&owner(), name).unwrap();
-        denied(
-            h.read(&visitor, name),
-            "Sign in as the bound teacher to view this private profile.",
-        );
-        denied(
-            h.read(&public().with_principal(OTHER).unwrap(), name),
-            "Sign in as the bound teacher to view this private profile.",
-        );
+        for cap in [&visitor, &non_owner] {
+            assert_eq!(
+                missing(cap, name),
+                "Check the teacher profile address and try again."
+            );
+        }
     }
     assert!(h
         .read(&owner(), &names[1])
@@ -391,4 +407,101 @@ fn damaged_state_fails_closed() {
         matches!(h.read(&public(), &teacher::page_name(ID)), Err(Error::Endpoint(message))
         if message == "Ask the host to repair the teacher's class listing.")
     );
+}
+
+fn assert_invalid(result: ikigai_core::Result<Representation>, field: &str, sentence: &str) {
+    let error = result.unwrap_err();
+    assert!(
+        matches!(&error, Error::InvalidArgument { name, detail } if name == field && detail == sentence),
+        "{error}"
+    );
+}
+
+macro_rules! profile_limit {
+    ($test:ident, $field:literal, $value:expr, $sentence:literal) => {
+        #[test]
+        fn $test() {
+            let h = TeacherHost::new();
+            h.bind(ID, PERSON);
+            let mut body = profile(false);
+            body[$field] = ($value)(0);
+            h.write(&owner(), ID, &body).unwrap();
+            body[$field] = ($value)(1);
+            assert_invalid(h.write(&owner(), ID, &body), $field, $sentence);
+        }
+    };
+}
+
+profile_limit!(
+    display_name_limit,
+    "display_name",
+    |n: usize| json!("é".repeat(200 + n)),
+    "Use no more than 200 characters for the display name."
+);
+profile_limit!(
+    bio_limit,
+    "bio",
+    |n: usize| json!("é".repeat(10_000 + n)),
+    "Use no more than 10,000 characters for the bio."
+);
+profile_limit!(
+    topic_count_limit,
+    "topics",
+    |n: usize| json!(vec!["Rust"; 32 + n]),
+    "List no more than 32 topics."
+);
+profile_limit!(
+    topic_length_limit,
+    "topics",
+    |n: usize| json!(["é".repeat(100 + n)]),
+    "Use no more than 100 characters per topic."
+);
+profile_limit!(
+    link_count_limit,
+    "links",
+    |n: usize| json!(vec![
+        json!({"label": "Notes", "href": "https://example.org/"});
+        16 + n
+    ]),
+    "List no more than 16 links."
+);
+profile_limit!(
+    link_label_limit,
+    "links",
+    |n: usize| json!([{"label": "é".repeat(200 + n), "href": "https://example.org/"}]),
+    "Use no more than 200 characters per link label."
+);
+profile_limit!(
+    link_address_limit,
+    "links",
+    |n: usize| json!([{"label": "Notes", "href": format!("https://example.org/{}", "a".repeat(2028 + n))}]),
+    "Use no more than 2,048 characters per link address."
+);
+profile_limit!(
+    photo_asset_limit,
+    "photo_asset",
+    |n: usize| json!(format!("/assets/{}", "a".repeat(248 + n))),
+    "Use no more than 256 characters for the photo asset path."
+);
+
+#[test]
+fn content_limit_applies_before_json_parsing() {
+    let h = TeacherHost::new();
+    h.bind(ID, PERSON);
+    let write = |body: &str| {
+        h.call(
+            &owner(),
+            Verb::Sink,
+            &teacher::name(ID),
+            &[("content", body)],
+        )
+    };
+    let mut body = profile(false).to_string();
+    body.push_str(&" ".repeat(65_536 - body.len()));
+    write(&body).unwrap();
+    // Both valid and malformed oversized JSON must receive the size refusal.
+    body.push(' ');
+    let sentence = "Keep the profile JSON at or below 64 KiB (65,536 bytes).";
+    assert_invalid(write(&body), "content", sentence);
+    assert_invalid(write(&"!".repeat(65_537)), "content", sentence);
 }
