@@ -13,7 +13,8 @@ ikigai-learn endpoints read through the kernel (ikigai-fs or ikigai-repo):
     {out}/{release}/unit/{unit}/handout/            `lectern build -f pdf`, only with --pdf
 
 It refuses, with one sentence that says what to change, a URL `asset_base`, a unit whose
-source kind it does not know, a unit with no deck.toml, a name that cannot be a key in a
+source kind it does not know, a reveal deck whose `[reveal] assets` is not "vendored" or
+"local", a unit with no deck.toml, a name that cannot be a key in a
 `urn:learn:` name, an unset or mismatched LECTERN_COMMIT, and a built page that loads anything
 from another host (a release must be self-contained: a viewer's request to a CDN is a request
 nobody here controls). A refused build writes nothing.
@@ -74,8 +75,16 @@ def check_release(value):
         )
 
 
+# A URI scheme (RFC 3986: a letter, then letters, digits, "+", "-" or "."), then ":". One
+# letter alone is a Windows drive (C:\\decks), a local path, so a scheme here has two or more.
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]+:")
+# The reveal asset modes that copy reveal.js into the build; Lectern's default, "cdn", does not.
+LOCAL_ASSETS = ("vendored", "local")
+
+
 def is_url(value):
-    return isinstance(value, str) and value.lower().startswith(("http://", "https://", "//"))
+    """Any URL: one with a scheme (http, data, ftp, file and the rest) or a network path (//)."""
+    return isinstance(value, str) and (value.startswith("//") or bool(SCHEME.match(value)))
 
 
 def read_toml(path, raw=None):
@@ -142,6 +151,14 @@ def check_deck(unit, deck_dir, where):
         raise Refusal(
             f"The unit {unit!r} sets asset_base to the URL {deck['asset_base']!r}, and a release "
             "must be self-contained: set asset_base to a local directory, or remove it."
+        )
+    reveal = deck.get("reveal", {})
+    assets = reveal.get("assets", "cdn") if isinstance(reveal, dict) else "cdn"
+    if deck.get("renderer", "reveal") == "reveal" and assets not in LOCAL_ASSETS:
+        raise Refusal(
+            f"The unit {unit!r} loads reveal.js from a CDN (its [reveal] assets is {assets!r}), "
+            "and a release must be self-contained: set assets = \"vendored\" under [reveal] in "
+            "its deck.toml."
         )
 
 

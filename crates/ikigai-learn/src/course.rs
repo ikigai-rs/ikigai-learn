@@ -15,7 +15,7 @@
 //! | `urn:learn:course:name:{c}:release:{r}` | `{r}/course/{c}/manifest.toml` | JSON: modules, each an ordered list of unit names |
 //! | `urn:learn:unit:name:{u}:release:{r}` | `{r}/unit/{u}/unit.toml`, `assembled.md` | JSON: the source kind, its forms and slides |
 //! | `urn:learn:unit:name:{u}:release:{r}:form:{f}` | `slides/index.html`, `outline.md` | the face itself |
-//! | `urn:learn:slide:unit:{u}:number:{n}:release:{r}` | `{r}/unit/{u}/assembled.md` | JSON: the source file and slide number, and the HTML face |
+//! | `urn:learn:slide:unit:{u}:release:{r}:number:{n}` | `{r}/unit/{u}/assembled.md` | JSON: the source file and slide number, and the HTML face |
 use ikigai_core::{
     ArgSpec, AsyncFnEndpoint, Description, EndpointSpace, Error, FailureClass, Invocation, Iri,
     ReprType, Representation, Result, UriTemplate, Verb,
@@ -37,7 +37,7 @@ pub const UNIT_TEMPLATE: &str = "urn:learn:unit:name:{u}:release:{r}";
 /// A face of a unit's build.
 pub const FORM_TEMPLATE: &str = "urn:learn:unit:name:{u}:release:{r}:form:{f}";
 /// One slide of a unit at a release.
-pub const SLIDE_TEMPLATE: &str = "urn:learn:slide:unit:{u}:number:{n}:release:{r}";
+pub const SLIDE_TEMPLATE: &str = "urn:learn:slide:unit:{u}:release:{r}:number:{n}";
 
 /// The manifest format this module reads (`course.toml`'s `format` line).
 pub const MANIFEST_FORMAT: &str = "urn:learn:manifest:v1";
@@ -458,7 +458,7 @@ fn unit<'a>(
             .collect();
         let slides: Vec<_> = slides(&assembled)
             .iter()
-            .map(|s| format!("urn:learn:slide:unit:{u}:number:{}:release:{r}", s.number))
+            .map(|s| format!("urn:learn:slide:unit:{u}:release:{r}:number:{}", s.number))
             .collect();
         Ok(json_repr(json!({
             "@id": base,

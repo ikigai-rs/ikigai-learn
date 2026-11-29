@@ -37,9 +37,22 @@ def same(_course):
     pass
 
 
-def url_asset_base(course):
-    deck = course / "units" / "intro" / "deck.toml"
-    deck.write_text(deck.read_text() + 'asset_base = "https://cdn.example/assets"\n')
+def asset_base(url):
+    # At the top of deck.toml: after the [reveal] table the key would land inside it.
+    def edit(course):
+        deck = course / "units" / "intro" / "deck.toml"
+        deck.write_text(f'asset_base = "{url}"\n' + deck.read_text())
+    return edit
+
+
+def cdn_assets(course):
+    deck = course / "units" / "recall" / "deck.toml"
+    deck.write_text(deck.read_text().replace('assets = "vendored"', 'assets = "cdn"'))
+
+
+def no_reveal_table(course):
+    deck = course / "units" / "recall" / "deck.toml"
+    deck.write_text(deck.read_text().replace('\n[reveal]\nassets = "vendored"\n', ""))
 
 
 def unknown_kind(course):
@@ -57,9 +70,19 @@ def bad_toml(course):
 
 
 checks = [
-    (url_asset_base, None,
-     "build_release: The unit 'intro' sets asset_base to the URL 'https://cdn.example/assets', "
-     "and a release must be self-contained: set asset_base to a local directory, or remove it."),
+    (asset_base(url), None,
+     f"build_release: The unit 'intro' sets asset_base to the URL '{url}', "
+     "and a release must be self-contained: set asset_base to a local directory, or remove it.")
+    for url in ("https://cdn.example/assets", "//cdn.example/assets", "data:text/css,a",
+                "ftp://files.example/assets", "file:///srv/assets", "HTTPS://CDN.EXAMPLE/a",
+                "git+ssh://git.example/assets")
+] + [
+    (edit, None,
+     f"build_release: The unit 'recall' loads reveal.js from a CDN (its [reveal] assets is "
+     "'cdn'), and a release must be self-contained: set assets = \"vendored\" under [reveal] "
+     "in its deck.toml.")
+    for edit in (cdn_assets, no_reveal_table)
+] + [
     (unknown_kind, None,
      "build_release: The unit 'recall' has source kind 'mdbook-chapter', which this builder does "
      'not know: set kind = "lectern-deck".'),
@@ -74,6 +97,13 @@ checks = [
      "reinstall Lectern at LECTERN_COMMIT with tools/install_lectern.sh, or set LECTERN_COMMIT "
      "to the installed commit."),
 ]
+def builder_is_url(value):
+    spec = importlib.util.spec_from_file_location("build_release_url", HERE / "build_release.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.is_url(value)
+
+
 for edit, env, want in checks:
     got = refusal(edit, env)
     assert got == want, f"\n got: {got}\nwant: {want}"
@@ -82,6 +112,10 @@ for edit, env, want in checks:
 got = refusal(bad_toml)
 assert got.startswith("build_release: ") and "deck.toml is not valid UTF-8 TOML" in got, got
 assert got.endswith(": fix it there."), got
+
+# A local asset_base is a path, not a URL, a Windows drive included.
+for path in ("assets", "./assets", "/srv/assets", "C:\\decks\\assets", "c:/decks/assets"):
+    assert not builder_is_url(path), path
 
 # A built page that loads from another host is refused; a plain link is not a load.
 spec = importlib.util.spec_from_file_location("build_release", HERE / "build_release.py")

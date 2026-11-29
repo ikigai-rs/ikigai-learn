@@ -44,13 +44,14 @@ and this file will say what has not been tested.
   rewrite that would widen a release. Pinned word for word in `crates/ikigai-learn/tests/release.rs`.
 - **The revocation answer**, `revoked {release}`, plain text, pinned in the same file.
 - **The release builder's refusals** (`tools/build_release.py`), one sentence each on standard
-  error, prefixed `build_release:`, naming what was wrong and what to change: a URL `asset_base`,
-  a unit whose source kind it does not know, a unit with no `deck.toml`, a unit with no path or
+  error, prefixed `build_release:`, naming what was wrong and what to change: a URL `asset_base`
+  (any scheme, or `//`), a unit whose source kind it does not know, a reveal deck whose
+  `[reveal] assets` is not `vendored` or `local`, a unit with no `deck.toml`, a unit with no path or
   a path outside the course, a course or deck file that is not valid TOML, a bad name or tag, a
   missing `course.toml` or format line, a unit listed twice or not at all, an unset or
   mismatched `LECTERN_COMMIT`, no Lectern in the running Python, Lectern failing on a unit, and
   a built page that loads anything from another host. `tools/test_build_release.py` pins the URL
-  `asset_base`, unknown kind, missing `deck.toml` and both `LECTERN_COMMIT` refusals word for
+  `asset_base` (seven schemes), the CDN asset mode (set to `cdn`, and left unset), unknown kind, missing `deck.toml` and both `LECTERN_COMMIT` refusals word for
   word, and the invalid-TOML and remote-load refusals by their fixed words around the detail
   they quote; the others are not pinned by a test.
 - **`tools/install_lectern.sh`'s refusals**: an unset or short `LECTERN_COMMIT`. Not pinned by a

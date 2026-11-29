@@ -48,7 +48,7 @@ Names are singular, the type first, and every partition is by a named key.
 | `urn:learn:unit:name:{u}:release:{r}` | **built.** The unit at a release's git tag, with its declared source kind (`lectern-deck`; `mdbook-chapter` planned), the Lectern commit that built it, its forms and its slides; cacheable forever |
 | `urn:learn:unit:name:{u}:release:{r}:form:{f}` | **built.** A face of the unit's build at a release: `slides` (Lectern's reveal HTML), `outline` and `transcript` (Lectern's outline) |
 | `urn:learn:unit:name:{u}:form:{f}` | the unit as `slides` (HTML), `page` (an article), `transcript` (prose, notes and diagram descriptions, for screen readers and audio) or `handout` (PDF) |
-| `urn:learn:slide:unit:{u}:number:{n}:release:{r}` | **built.** One slide at a release, 1-based, citable by feedback and the tutor, naming its source file and slide number; its HTML face is the slides form plus `#/{n-1}` |
+| `urn:learn:slide:unit:{u}:release:{r}:number:{n}` | **built.** One slide at a release, 1-based, citable by feedback and the tutor, naming its source file and slide number; its HTML face is the slides form plus `#/{n-1}` |
 | `urn:learn:slide:unit:{u}:range:{spec}` | a slide range in Lectern's `#1-3,14` grammar |
 | `urn:learn:lift:unit:{u}` | the unit's structure as RDF: ikigai-markdown's lift plus a Lectern mapping |
 | `urn:learn:question:unit:{u}:id:{q}` | a question authored inline (choice, exact, short answer, or a check script) |
@@ -108,16 +108,20 @@ directory: `{r}/course/{c}/manifest.toml` and `{r}/unit/{u}/` (`unit.toml`, `ass
 `slides/`, `outline.md`). Lectern runs only there, never inside an endpoint, so the crate stays
 wasm-clean and Python stays out of the kernel. The PDF needs Playwright and Chromium, so it is
 built only with `--pdf` and never in CI. The builder refuses, with one sentence saying what to
-change, a URL `asset_base`, a source kind it does not know, a unit with no `deck.toml`, a
+change, a URL `asset_base` (any scheme, or `//`), a source kind it does not know, a reveal
+deck in Lectern's `cdn` asset mode, a unit with no `deck.toml`, a
 `LECTERN_COMMIT` that is unset or is not the installed commit, and a built page that loads
 anything from another host.
 
-**Blocked today:** Lectern at the pinned commit (`7531175f`, its current head) writes reveal.js
-into every reveal page as a load from jsDelivr, a constant with no local mode, so the builder
-refuses every reveal deck, the sample's included, until Lectern can copy reveal.js into the
-release. A viewer's request to a CDN is a request nobody here controls, so no release ships one.
-The committed `sample/release` is what the builder writes at the pin with that one check left
-out: the endpoints and their tests read it, and it is not a release to publish.
+Every reveal deck builds with `[reveal] assets = "vendored"` (or `"local"`): Lectern, from its
+pinned commit (`ffde44f2`, lectern-slides PR 14), copies an unmodified reveal.js 5.1.0 subset into
+`slides/assets/` under content-hashed names, and the page loads only those relative paths. The
+builder refuses a reveal deck left in Lectern's default `cdn` mode before it builds, and checks
+every built page again for any load from another host, so a viewer's request never goes to a host
+nobody here controls. Lectern itself refuses Mermaid, `[reveal] math` and `font_awesome = true`
+in its self-contained modes, so a deck that uses them waits for a Lectern follow-up. The
+committed `sample/release` is the builder's real output at the pin, byte for byte, and CI
+rebuilds it to check that; the endpoints and their tests read it.
 
 `ikigai_learn::course::space(store)` serves the names over the release directory a host mounts
 as `urn:file:{store}/` (ikigai-fs, or ikigai-repo at the tag). Each is a composition over the
@@ -126,7 +130,7 @@ storing nothing. A slide is named from the assembled deck's `---` boundaries (ou
 fences, as Lectern splits them) and the first `<!-- @from PATH slide=N -->` in it.
 
 **A departure, said plainly:** the form and slide names carry the release,
-`urn:learn:unit:name:{u}:release:{r}:form:{f}` and `urn:learn:slide:unit:{u}:number:{n}:release:{r}`,
+`urn:learn:unit:name:{u}:release:{r}:form:{f}` and `urn:learn:slide:unit:{u}:release:{r}:number:{n}`,
 because without the release key a slide cannot resolve, or cache, for good.
 
 | Capability | What it allows |

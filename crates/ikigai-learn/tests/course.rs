@@ -56,12 +56,21 @@ fn a_release_resolves_from_its_tag_to_its_slides() {
 
     let unit = json(&k, "urn:learn:unit:name:intro:release:v1");
     assert_eq!(unit["kind"], "lectern-deck");
-    assert_eq!(unit["lectern"], "7531175f245fafb90d06c49abd97c0638b66a104");
+    assert_eq!(unit["lectern"], "ffde44f2bbbca4b7b8f65051a6ef278c1beee918");
     assert_eq!(unit["slides"].as_array().unwrap().len(), 3);
 
     let (media, html) = get(&k, unit["forms"]["slides"].as_str().unwrap(), &reader()).unwrap();
     assert!(media.starts_with("text/html"), "{media}");
     assert!(html.contains("Welcome"));
+    // Self-contained: reveal.js is vendored into the release, loaded from `assets/` only.
+    assert!(
+        !html.contains("cdn.jsdelivr.net"),
+        "the slides load from a CDN"
+    );
+    assert!(
+        html.contains("src=\"assets/reveal-"),
+        "the slides do not load the vendored reveal.js"
+    );
     let (media, outline) = get(
         &k,
         "urn:learn:unit:name:intro:release:v1:form:outline",
@@ -94,7 +103,7 @@ fn each_slide_names_its_source_file_and_number() {
     for (u, n, file, at) in expect {
         let slide = json(
             &k,
-            &format!("urn:learn:slide:unit:{u}:number:{n}:release:v1"),
+            &format!("urn:learn:slide:unit:{u}:release:v1:number:{n}"),
         );
         assert_eq!(slide["source"], file, "{u} {n}");
         assert_eq!(slide["sourceSlide"], at, "{u} {n}");
@@ -112,7 +121,7 @@ fn the_answers_are_cacheable() {
         "urn:learn:course:name:sample:release:v1",
         "urn:learn:unit:name:recall:release:v1",
         "urn:learn:unit:name:recall:release:v1:form:slides",
-        "urn:learn:slide:unit:recall:number:2:release:v1",
+        "urn:learn:slide:unit:recall:release:v1:number:2",
     ] {
         get(&k, iri, &reader()).unwrap();
         let request = Request::new(Verb::Source, Iri::parse(iri).unwrap());
@@ -127,7 +136,7 @@ fn the_caller_needs_both_scopes_the_doors_declare() {
         "urn:learn:course:name:sample:release:v1",
         "urn:learn:unit:name:intro:release:v1",
         "urn:learn:unit:name:intro:release:v1:form:slides",
-        "urn:learn:slide:unit:intro:number:1:release:v1",
+        "urn:learn:slide:unit:intro:release:v1:number:1",
     ];
     let none = Capability::root().attenuate(["urn:cap:other"]);
     // The course read alone, without the file read on the store: refused.
@@ -162,7 +171,7 @@ fn unknown_names_are_not_found_and_bad_keys_are_refused() {
     for iri in [
         "urn:learn:course:name:nope:release:v1",
         "urn:learn:unit:name:intro:release:v9",
-        "urn:learn:slide:unit:intro:number:4:release:v1",
+        "urn:learn:slide:unit:intro:release:v1:number:4",
         "urn:learn:unit:name:intro:release:v1:form:handout",
     ] {
         assert!(
@@ -171,8 +180,8 @@ fn unknown_names_are_not_found_and_bad_keys_are_refused() {
         );
     }
     for iri in [
-        "urn:learn:slide:unit:intro:number:0:release:v1",
-        "urn:learn:slide:unit:intro:number:01:release:v1",
+        "urn:learn:slide:unit:intro:release:v1:number:0",
+        "urn:learn:slide:unit:intro:release:v1:number:01",
         "urn:learn:unit:name:..:release:v1",
     ] {
         assert!(
