@@ -65,6 +65,11 @@ def no_deck(course):
     (course / "units" / "recall" / "deck.toml").unlink()
 
 
+def bad_format(course):
+    manifest = course / "course.toml"
+    manifest.write_text(manifest.read_text().replace("urn:iki:learn:manifest:v1", "urn:example:unknown"))
+
+
 def bad_toml(course):
     (course / "units" / "intro" / "deck.toml").write_text('title = "unclosed\n')
 
@@ -83,6 +88,8 @@ checks = [
      "in its deck.toml.")
     for edit in (cdn_assets, no_reveal_table)
 ] + [
+    (bad_format, None,
+     'build_release: The course manifest must say format = "urn:iki:learn:manifest:v1": add that line.'),
     (unknown_kind, None,
      "build_release: The unit 'recall' has source kind 'mdbook-chapter', which this builder does "
      'not know: set kind = "lectern-deck".'),
@@ -121,6 +128,15 @@ for path in ("assets", "./assets", "/srv/assets", "C:\\decks\\assets", "c:/decks
 spec = importlib.util.spec_from_file_location("build_release", HERE / "build_release.py")
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
+# 0.1.0 manifests remain accepted during the compatibility release.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    manifest = course / "course.toml"
+    manifest.write_text(manifest.read_text().replace(
+        "urn:iki:learn:manifest:v1", "urn:learn:manifest:v1"))
+    _, parsed, _ = builder.load_manifest(course)
+    assert parsed["format"] == "urn:learn:manifest:v1"
 loads = [
     '<script src="https://cdn.example/reveal.js"></script>',
     '<link rel="stylesheet" href="//cdn.example/reveal.css">',

@@ -72,7 +72,7 @@ impl Host {
         );
         h.seed(
             &release::record_path(release::Scope::Completion, N, None),
-            "<urn:learn:completion:enrollment:e1> <urn:learn:term:complete> true .\n",
+            "<urn:iki:learn:completion:enrollment:id:e1> <urn:iki:learn:term:complete> true .\n",
         );
         h.seed(
             &release::record_path(release::Scope::Credential, N, None),
@@ -80,11 +80,11 @@ impl Host {
         );
         h.seed(
             &release::record_path(release::Scope::Progress, N, None),
-            "<urn:learn:progress:enrollment:e1> <urn:learn:term:mastered> <urn:learn:unit:name:intro> .\n",
+            "<urn:iki:learn:progress:enrollment:id:e1> <urn:iki:learn:term:mastered> <urn:iki:learn:unit:name:intro> .\n",
         );
         h.seed(
             &release::record_path(release::Scope::Submission, N, Some("first")),
-            "<urn:learn:submission:enrollment:e1:exercise:first> <urn:learn:term:text> \"my work\" .\n",
+            "<urn:iki:learn:submission:enrollment:id:e1:exercise:name:first> <urn:iki:learn:term:text> \"my work\" .\n",
         );
         h.seed(
             "enrollment/e1/response/q1.ttl",
@@ -161,8 +161,8 @@ pub fn release_iri(party: &str) -> String {
 
 pub fn view(scope: &str) -> String {
     match scope {
-        "submission" => format!("urn:learn:submission:enrollment:{N}:exercise:first"),
-        s => format!("urn:learn:{s}:enrollment:{N}"),
+        "submission" => format!("urn:iki:learn:submission:enrollment:id:{N}:exercise:name:first"),
+        s => format!("urn:iki:learn:{s}:enrollment:id:{N}"),
     }
 }
 

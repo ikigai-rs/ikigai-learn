@@ -1,4 +1,4 @@
-//! Stage W1: a course release built by Lectern at a git tag, served as `urn:learn:` names.
+//! Stage W1: a course release built by Lectern at a git tag, served as `urn:iki:learn:` names.
 //!
 //! `tools/build_release.py` runs Lectern in CI at the tag and writes a self-contained release
 //! directory. Every name here is a composition over that directory's files, read through the
@@ -12,10 +12,10 @@
 //!
 //! | Name | File read | Answer |
 //! |---|---|---|
-//! | `urn:learn:course:name:{c}:release:{r}` | `{r}/course/{c}/manifest.toml` | JSON: modules, each an ordered list of unit names |
-//! | `urn:learn:unit:name:{u}:release:{r}` | `{r}/unit/{u}/unit.toml`, `assembled.md` | JSON: the source kind, its forms and slides |
-//! | `urn:learn:unit:name:{u}:release:{r}:form:{f}` | `slides/index.html`, `outline.md` | the face itself |
-//! | `urn:learn:slide:unit:{u}:release:{r}:number:{n}` | `{r}/unit/{u}/assembled.md` | JSON: the source file and slide number, and the HTML face |
+//! | `urn:iki:learn:course:id:{c}:release:id:{r}` | `{r}/course/{c}/manifest.toml` | JSON: modules, each an ordered list of unit names |
+//! | `urn:iki:learn:unit:name:{u}:release:id:{r}` | `{r}/unit/{u}/unit.toml`, `assembled.md` | JSON: the source kind, its forms and slides |
+//! | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:{f}` | `slides/index.html`, `outline.md` | the face itself |
+//! | `urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}` | `{r}/unit/{u}/assembled.md` | JSON: the source file and slide number, and the HTML face |
 use ikigai_core::{
     ArgSpec, AsyncFnEndpoint, Description, EndpointSpace, Error, FailureClass, Invocation, Iri,
     ReprType, Representation, Result, UriTemplate, Verb,
@@ -31,16 +31,16 @@ const JSON: &str = "application/json";
 pub const CAP_COURSE_READ: &str = "urn:cap:learn:course:read";
 
 /// The course release template.
-pub const COURSE_TEMPLATE: &str = "urn:learn:course:name:{c}:release:{r}";
+pub const COURSE_TEMPLATE: &str = "urn:iki:learn:course:id:{c}:release:id:{r}";
 /// The unit-at-a-release template.
-pub const UNIT_TEMPLATE: &str = "urn:learn:unit:name:{u}:release:{r}";
+pub const UNIT_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}";
 /// A face of a unit's build.
-pub const FORM_TEMPLATE: &str = "urn:learn:unit:name:{u}:release:{r}:form:{f}";
+pub const FORM_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}:form:{f}";
 /// One slide of a unit at a release.
-pub const SLIDE_TEMPLATE: &str = "urn:learn:slide:unit:{u}:release:{r}:number:{n}";
+pub const SLIDE_TEMPLATE: &str = "urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}";
 
 /// The manifest format this module reads (`course.toml`'s `format` line).
-pub const MANIFEST_FORMAT: &str = "urn:learn:manifest:v1";
+pub const MANIFEST_FORMAT: &str = "urn:iki:learn:manifest:v1";
 
 /// A unit's declared source kind.
 ///
@@ -203,64 +203,78 @@ pub fn reader_grant(store: &str) -> Vec<String> {
 pub fn space(store: &str) -> EndpointSpace {
     let store = store.trim_end_matches('/').to_string();
     let template = |t: &str| UriTemplate::parse(t).expect("the templates are valid");
-    EndpointSpace::new()
-        .bind(
-            template(COURSE_TEMPLATE),
-            endpoint(
-                "learn-course",
-                "A course release: its manifest at a git tag",
-                "JSON: the course's modules in order, each an ordered list of unit names at \
+    use std::sync::Arc;
+    let mut space = EndpointSpace::new();
+    macro_rules! pair {
+        ($new:expr, $old:expr, $endpoint:expr) => {{
+            let endpoint: Arc<dyn ikigai_core::Endpoint> = Arc::new($endpoint);
+            space = space
+                .bind_arc(template($new), endpoint.clone())
+                .bind_arc(template($old), endpoint);
+        }};
+    }
+    pair!(
+        COURSE_TEMPLATE,
+        "urn:learn:course:name:{c}:release:{r}",
+        endpoint(
+            "learn-course",
+            "A course release: its manifest at a git tag",
+            "JSON: the course's modules in order, each an ordered list of unit names at \
                  the release. NotFound when the course or the release is not built.",
-                &[("c", "the course's name"), ("r", "the release: a git tag")],
-                &store,
-                course,
-            ),
+            &[("c", "the course's name"), ("r", "the release: a git tag")],
+            &store,
+            course,
         )
-        .bind(
-            template(FORM_TEMPLATE),
-            endpoint(
-                "learn-form",
-                "A face of a unit's build at a release",
-                "The face itself: `slides` (Lectern's reveal HTML), `outline` or `transcript` \
+    );
+    pair!(
+        FORM_TEMPLATE,
+        "urn:learn:unit:name:{u}:release:{r}:form:{f}",
+        endpoint(
+            "learn-form",
+            "A face of a unit's build at a release",
+            "The face itself: `slides` (Lectern's reveal HTML), `outline` or `transcript` \
                  (Markdown). NotFound for a form the unit's kind does not build.",
-                &[
-                    ("u", "the unit's name"),
-                    ("r", "the release: a git tag"),
-                    ("f", "the form: slides, outline or transcript"),
-                ],
-                &store,
-                form,
-            ),
+            &[
+                ("u", "the unit's name"),
+                ("r", "the release: a git tag"),
+                ("f", "the form: slides, outline or transcript"),
+            ],
+            &store,
+            form,
         )
-        .bind(
-            template(UNIT_TEMPLATE),
-            endpoint(
-                "learn-unit",
-                "A unit at a release",
-                "JSON: the unit's source kind, the Lectern commit that built it, its forms and \
+    );
+    pair!(
+        UNIT_TEMPLATE,
+        "urn:learn:unit:name:{u}:release:{r}",
+        endpoint(
+            "learn-unit",
+            "A unit at a release",
+            "JSON: the unit's source kind, the Lectern commit that built it, its forms and \
                  its slides in order. NotFound when the unit is not in the release.",
-                &[("u", "the unit's name"), ("r", "the release: a git tag")],
-                &store,
-                unit,
-            ),
+            &[("u", "the unit's name"), ("r", "the release: a git tag")],
+            &store,
+            unit,
         )
-        .bind(
-            template(SLIDE_TEMPLATE),
-            endpoint(
-                "learn-slide",
-                "One slide of a unit at a release",
-                "JSON: the slide's source file and its number in that file (from the first \
+    );
+    pair!(
+        SLIDE_TEMPLATE,
+        "urn:learn:slide:unit:{u}:release:{r}:number:{n}",
+        endpoint(
+            "learn-slide",
+            "One slide of a unit at a release",
+            "JSON: the slide's source file and its number in that file (from the first \
                  `@from` in the slide), and its HTML face: the slides form plus `#/{n-1}`. \
                  NotFound past the last slide.",
-                &[
-                    ("u", "the unit's name"),
-                    ("n", "the slide's number, from 1"),
-                    ("r", "the release: a git tag"),
-                ],
-                &store,
-                slide,
-            ),
+            &[
+                ("u", "the unit's name"),
+                ("n", "the slide's number, from 1"),
+                ("r", "the release: a git tag"),
+            ],
+            &store,
+            slide,
         )
+    );
+    space
 }
 
 type Handler = for<'a> fn(
@@ -367,7 +381,7 @@ fn json_repr(value: serde_json::Value) -> Representation {
 }
 
 fn unit_iri(u: &str, r: &str) -> String {
-    format!("urn:learn:unit:name:{u}:release:{r}")
+    format!("urn:iki:learn:unit:name:{u}:release:id:{r}")
 }
 
 #[derive(Deserialize)]
@@ -405,7 +419,9 @@ fn course<'a>(
         let (c, r) = (key(inv, "c")?, key(inv, "r")?);
         let text = read(inv, store, &format!("{r}/course/{c}/manifest.toml")).await?;
         let manifest: Manifest = toml::from_str(&text).map_err(|e| malformed("manifest", e))?;
-        if manifest.format != MANIFEST_FORMAT || manifest.name != c {
+        if (manifest.format != MANIFEST_FORMAT && manifest.format != "urn:learn:manifest:v1")
+            || manifest.name != c
+        {
             return Err(malformed("manifest", "its format or name does not match"));
         }
         let modules: Vec<_> = manifest
@@ -420,7 +436,7 @@ fn course<'a>(
             })
             .collect();
         Ok(json_repr(json!({
-            "@id": inv.request.target.as_str(),
+            "@id": format!("urn:iki:learn:course:id:{c}:release:id:{r}"),
             "course": c,
             "release": r,
             "title": manifest.title,
@@ -458,7 +474,12 @@ fn unit<'a>(
             .collect();
         let slides: Vec<_> = slides(&assembled)
             .iter()
-            .map(|s| format!("urn:learn:slide:unit:{u}:release:{r}:number:{}", s.number))
+            .map(|s| {
+                format!(
+                    "urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{}",
+                    s.number
+                )
+            })
             .collect();
         Ok(json_repr(json!({
             "@id": base,
@@ -518,7 +539,7 @@ fn slide<'a>(
             )));
         };
         Ok(json_repr(json!({
-            "@id": inv.request.target.as_str(),
+            "@id": format!("urn:iki:learn:slide:unit:{u}:release:id:{r}:number:{n}"),
             "unit": unit_iri(u, r),
             "number": n,
             "source": s.source,

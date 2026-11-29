@@ -1,6 +1,6 @@
 [package]
 name = "ikigai-learn"
-description = "Self-paced courses as ikigai resources: units, questions, exercises and checks under urn:learn:, a learner's work as a ledger, and progress as a composition."
+description = "Self-paced courses as ikigai resources: units, questions, exercises and checks under urn:iki:learn:, a learner's work as a ledger, and progress as a composition."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -15,7 +15,7 @@ ikigai-learn endpoints read through the kernel (ikigai-fs or ikigai-repo):
 It refuses, with one sentence that says what to change, a URL `asset_base`, a unit whose
 source kind it does not know, a reveal deck whose `[reveal] assets` is not "vendored" or
 "local", a unit with no deck.toml, a name that cannot be a key in a
-`urn:learn:` name, an unset or mismatched LECTERN_COMMIT, and a built page that loads anything
+`urn:iki:learn:` name, an unset or mismatched LECTERN_COMMIT, and a built page that loads anything
 from another host (a release must be self-contained: a viewer's request to a CDN is a request
 nobody here controls). A refused build writes nothing.
 
@@ -36,7 +36,8 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
-MANIFEST_FORMAT = "urn:learn:manifest:v1"
+MANIFEST_FORMAT = "urn:iki:learn:manifest:v1"
+LEGACY_MANIFEST_FORMAT = "urn:learn:manifest:v1"
 # The one source kind this stage builds. `mdbook-chapter` attaches here as a second entry.
 KINDS = {"lectern-deck"}
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -101,7 +102,7 @@ def load_manifest(course_dir):
         raise Refusal(f"There is no course.toml in {course_dir}: add the course manifest there.")
     raw = path.read_bytes()
     manifest = read_toml(path, raw)
-    if manifest.get("format") != MANIFEST_FORMAT:
+    if manifest.get("format") not in (MANIFEST_FORMAT, LEGACY_MANIFEST_FORMAT):
         raise Refusal(f'The course manifest must say format = "{MANIFEST_FORMAT}": add that line.')
     check_name("course", manifest.get("name"))
     units = manifest.get("unit", {})

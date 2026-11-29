@@ -41,20 +41,20 @@ fn json(kernel: &Kernel, iri: &str) -> serde_json::Value {
 #[test]
 fn a_release_resolves_from_its_tag_to_its_slides() {
     let k = kernel();
-    let course = json(&k, "urn:learn:course:name:sample:release:v1");
+    let course = json(&k, "urn:iki:learn:course:id:sample:release:id:v1");
     assert_eq!(course["release"], "v1");
     let modules = course["modules"].as_array().unwrap();
     assert_eq!(modules.len(), 2);
     assert_eq!(
         modules[0]["units"][0],
-        "urn:learn:unit:name:intro:release:v1"
+        "urn:iki:learn:unit:name:intro:release:id:v1"
     );
     assert_eq!(
         modules[1]["units"][0],
-        "urn:learn:unit:name:recall:release:v1"
+        "urn:iki:learn:unit:name:recall:release:id:v1"
     );
 
-    let unit = json(&k, "urn:learn:unit:name:intro:release:v1");
+    let unit = json(&k, "urn:iki:learn:unit:name:intro:release:id:v1");
     assert_eq!(unit["kind"], "lectern-deck");
     assert_eq!(unit["lectern"], "ffde44f2bbbca4b7b8f65051a6ef278c1beee918");
     assert_eq!(unit["slides"].as_array().unwrap().len(), 3);
@@ -73,7 +73,7 @@ fn a_release_resolves_from_its_tag_to_its_slides() {
     );
     let (media, outline) = get(
         &k,
-        "urn:learn:unit:name:intro:release:v1:form:outline",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:outline",
         &reader(),
     )
     .unwrap();
@@ -81,7 +81,7 @@ fn a_release_resolves_from_its_tag_to_its_slides() {
     assert!(outline.contains("# Welcome"));
     let (_, transcript) = get(
         &k,
-        "urn:learn:unit:name:intro:release:v1:form:transcript",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:transcript",
         &reader(),
     )
     .unwrap();
@@ -103,13 +103,16 @@ fn each_slide_names_its_source_file_and_number() {
     for (u, n, file, at) in expect {
         let slide = json(
             &k,
-            &format!("urn:learn:slide:unit:{u}:release:v1:number:{n}"),
+            &format!("urn:iki:learn:slide:unit:{u}:release:id:v1:number:{n}"),
         );
         assert_eq!(slide["source"], file, "{u} {n}");
         assert_eq!(slide["sourceSlide"], at, "{u} {n}");
         assert_eq!(
             slide["html"],
-            format!("urn:learn:unit:name:{u}:release:v1:form:slides#/{}", n - 1)
+            format!(
+                "urn:iki:learn:unit:name:{u}:release:id:v1:form:slides#/{}",
+                n - 1
+            )
         );
     }
 }
@@ -118,10 +121,10 @@ fn each_slide_names_its_source_file_and_number() {
 fn the_answers_are_cacheable() {
     let k = kernel();
     for iri in [
-        "urn:learn:course:name:sample:release:v1",
-        "urn:learn:unit:name:recall:release:v1",
-        "urn:learn:unit:name:recall:release:v1:form:slides",
-        "urn:learn:slide:unit:recall:release:v1:number:2",
+        "urn:iki:learn:course:id:sample:release:id:v1",
+        "urn:iki:learn:unit:name:recall:release:id:v1",
+        "urn:iki:learn:unit:name:recall:release:id:v1:form:slides",
+        "urn:iki:learn:slide:unit:recall:release:id:v1:number:2",
     ] {
         get(&k, iri, &reader()).unwrap();
         let request = Request::new(Verb::Source, Iri::parse(iri).unwrap());
@@ -133,10 +136,10 @@ fn the_answers_are_cacheable() {
 fn the_caller_needs_both_scopes_the_doors_declare() {
     let k = kernel();
     let iris = [
-        "urn:learn:course:name:sample:release:v1",
-        "urn:learn:unit:name:intro:release:v1",
-        "urn:learn:unit:name:intro:release:v1:form:slides",
-        "urn:learn:slide:unit:intro:release:v1:number:1",
+        "urn:iki:learn:course:id:sample:release:id:v1",
+        "urn:iki:learn:unit:name:intro:release:id:v1",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:slides",
+        "urn:iki:learn:slide:unit:intro:release:id:v1:number:1",
     ];
     let none = Capability::root().attenuate(["urn:cap:other"]);
     // The course read alone, without the file read on the store: refused.
@@ -169,10 +172,10 @@ fn the_caller_needs_both_scopes_the_doors_declare() {
 fn unknown_names_are_not_found_and_bad_keys_are_refused() {
     let k = kernel();
     for iri in [
-        "urn:learn:course:name:nope:release:v1",
-        "urn:learn:unit:name:intro:release:v9",
-        "urn:learn:slide:unit:intro:release:v1:number:4",
-        "urn:learn:unit:name:intro:release:v1:form:handout",
+        "urn:iki:learn:course:id:nope:release:id:v1",
+        "urn:iki:learn:unit:name:intro:release:id:v9",
+        "urn:iki:learn:slide:unit:intro:release:id:v1:number:4",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:handout",
     ] {
         assert!(
             matches!(get(&k, iri, &reader()), Err(Error::NotFound(_))),
@@ -180,13 +183,54 @@ fn unknown_names_are_not_found_and_bad_keys_are_refused() {
         );
     }
     for iri in [
-        "urn:learn:slide:unit:intro:release:v1:number:0",
-        "urn:learn:slide:unit:intro:release:v1:number:01",
-        "urn:learn:unit:name:..:release:v1",
+        "urn:iki:learn:slide:unit:intro:release:id:v1:number:0",
+        "urn:iki:learn:slide:unit:intro:release:id:v1:number:01",
+        "urn:iki:learn:unit:name:..:release:id:v1",
     ] {
         assert!(
             matches!(get(&k, iri, &reader()), Err(Error::InvalidArgument { .. })),
             "{iri}"
+        );
+    }
+}
+
+#[test]
+fn canonical_namespace_is_iki_learn() {
+    assert_eq!(ikigai_learn::NAMESPACE, "urn:iki:learn:");
+}
+
+#[test]
+fn old_course_names_are_aliases_with_the_same_bytes() {
+    let k = kernel();
+    for (old, new) in [
+        (
+            "urn:learn:course:name:sample:release:v1",
+            "urn:iki:learn:course:id:sample:release:id:v1",
+        ),
+        (
+            "urn:learn:unit:name:intro:release:v1",
+            "urn:iki:learn:unit:name:intro:release:id:v1",
+        ),
+        (
+            "urn:learn:unit:name:intro:release:v1:form:slides",
+            "urn:iki:learn:unit:name:intro:release:id:v1:form:slides",
+        ),
+        (
+            "urn:learn:unit:name:intro:release:v1:form:outline",
+            "urn:iki:learn:unit:name:intro:release:id:v1:form:outline",
+        ),
+        (
+            "urn:learn:unit:name:intro:release:v1:form:transcript",
+            "urn:iki:learn:unit:name:intro:release:id:v1:form:transcript",
+        ),
+        (
+            "urn:learn:slide:unit:intro:release:v1:number:1",
+            "urn:iki:learn:slide:unit:intro:release:id:v1:number:1",
+        ),
+    ] {
+        assert_eq!(
+            get(&k, old, &reader()).unwrap(),
+            get(&k, new, &reader()).unwrap()
         );
     }
 }
