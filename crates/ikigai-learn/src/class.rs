@@ -24,6 +24,8 @@ const NO_CLOCK: &str = "Ask the host to configure a clock for the class catalog.
 const MAX_CONTENT_BYTES: usize = 64 * 1024;
 const STORE_READ: &str = "urn:iki:learn:class:storage:operation:name:read";
 const STORE_WRITE: &str = "urn:iki:learn:class:storage:operation:name:write";
+/// The directory every class file lives under, relative to the file space.
+const STORE_DIR: &str = "class";
 const BAD_OPERATION: &str = "Use an operation advertised for this class address.";
 const WRITE_FAMILY: &str = "urn:cap:learn:class:write:id:*";
 const WRITE_DENIED: &str = "Use the teacher permission for this class to edit it.";
@@ -119,7 +121,7 @@ pub fn persistent_iri(id: &str) -> String {
 
 /// The atom's path under the kernel-mounted file space.
 pub fn path(id: &str) -> String {
-    format!("class/{id}/class.json")
+    format!("{STORE_DIR}/{id}/class.json")
 }
 
 pub fn by_course_name(id: &str) -> String {
@@ -140,20 +142,25 @@ pub fn writer_scope(id: &str) -> String {
     format!("urn:cap:learn:class:write:id:{id}")
 }
 
-/// The storage endpoints' delegations, not caller grants. Use the same
-/// provisioned IDs as in [space]. Exact IDs are never advertised as kernel doors.
-pub fn grants<'a>(ids: impl IntoIterator<Item = &'a str>) -> [(String, Vec<String>); 2] {
-    let (reads, writes) = ids
-        .into_iter()
-        .map(|id| {
-            let path = path(id);
-            (
-                format!("urn:cap:fs:read:{path}"),
-                format!("urn:cap:fs:write:{path}"),
-            )
-        })
-        .unzip();
-    [(STORE_READ.into(), reads), (STORE_WRITE.into(), writes)]
+/// The storage endpoints' delegations, not caller grants. Install them with
+/// `Kernel::with_grants` beside [space].
+///
+/// Each grant covers the whole class storage directory, never one file per ID: the kernel
+/// publishes every delegation's scopes in `urn:kernel:catalog` to anyone holding
+/// `urn:cap:kernel:inspect`, so a per-ID scope would disclose every provisioned class,
+/// private ones included. The doors still reach only provisioned IDs: [space] refuses any
+/// other ID before it issues a delegated read or write.
+pub fn grants() -> [(String, Vec<String>); 2] {
+    [
+        (
+            STORE_READ.into(),
+            vec![format!("urn:cap:fs:read:{STORE_DIR}")],
+        ),
+        (
+            STORE_WRITE.into(),
+            vec![format!("urn:cap:fs:write:{STORE_DIR}")],
+        ),
+    ]
 }
 
 fn invalid(field: &str, sentence: &str) -> Error {
@@ -650,7 +657,7 @@ fn editing() -> ActionSpec {
 }
 
 /// Mount the class doors and compositions for provisioned IDs. Install the
-/// matching [grants]. Adding IDs requires remounting with updated grants.
+/// [grants]. Adding IDs requires remounting the space; the grants do not change.
 pub fn space<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<EndpointSpace> {
     let ids: BTreeSet<String> = ids.into_iter().map(str::to_owned).collect();
     if ids.iter().any(|id| !is_segment(id)) {
