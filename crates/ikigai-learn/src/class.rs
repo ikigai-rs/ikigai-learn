@@ -574,6 +574,7 @@ async fn list(
                 "Use a teacher ID with lowercase letters, digits, and hyphens.",
             ));
         }
+        // The catalog content changes as classes start and end, so it reads live time.
         Listing::Catalog => Some(
             inv.now()
                 .ok_or_else(|| Error::Endpoint(NO_CLOCK.into()))?
