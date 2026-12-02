@@ -14,7 +14,9 @@ decides which graphs exist, so there is nothing to filter afterward.
 Status: **the release grant is built** (`ikigai_learn::release`, ledger #4151), and **stage W1
 is built** (`ikigai_learn::course`, `tools/build_release.py`, ledger #4458): a course release
 built by Lectern at a git tag, served as the course, unit, form and slide names marked below. **Teacher profiles are built**
-(`ikigai_learn::teacher`, ledger #4528). Everything else in the map below is the plan, tracked as ledger #4142 and its children.
+(`ikigai_learn::teacher`, ledger #4528). **Class offerings and their listings are built**
+(`ikigai_learn::class`, ledger #4529). Everything else in the map below is the plan,
+tracked as ledger #4142 and its children.
 
 ## What the design encodes
 
@@ -64,10 +66,15 @@ Names are singular, the type first, and every partition is by a named key.
 | Name | What it is |
 |---|---|
 | `urn:iki:learn:teacher:id:{t}` | **Built.** JSON profile with display name, bio, photo asset, topics, links, time zone, and publication setting. Bound to a gonk person, whose IRI is returned only to that person. |
-| `urn:iki:learn:teacher:id:{t}:form:name:page` | **Built.** HTML profile and class listing. Anonymous visitors may read a published profile and see only listed classes. The teacher can also see their private profile and their unlisted and private classes. |
+| `urn:iki:learn:teacher:id:{t}:form:name:page` | **Built.** HTML profile and class listing. Anonymous visitors may read a published profile and see only listed classes. The teacher can also see their private profile and classes they hold permission to read. |
 | `https://iriref.org/learn/teacher/id/{t}` | **Built in the teacher space.** The persistent IRI and canonical link for that page. Serving it on the public web requires deployment routing. |
-| `urn:iki:learn:class:id:{k}` | A class offering. Its persistent IRI is `https://iriref.org/learn/class/id/{k}`. |
-| `urn:iki:learn:class:teacher:id:{t}` | Class catalog composition consumed by the teacher page. The class space owns it. |
+| `urn:iki:learn:class:id:{k}` | **Built.** A class offering of one course release, with teachers, schedule, terms, layers, and five policy dimensions. |
+| `urn:iki:learn:class:id:{k}:form:name:page` | **Built.** HTML face of the offering, including its terms. |
+| `https://iriref.org/learn/class/id/{k}` | **Built in the class space.** Persistent alias and canonical link for the class page, routed by the serving host. |
+| `urn:iki:learn:class:course:id:{c}` | **Built.** Offerings of a course across its releases, filtered by the caller's capability. |
+| `urn:iki:learn:class:teacher:id:{t}` | **Built.** Offerings by teacher, filtered by the caller's capability. This composition feeds the teacher page. |
+| `urn:iki:learn:catalog` | **Built.** Listed classes open at the kernel's current time, read under the caller's capability. |
+| `urn:iki:learn:class:storage:operation:name:{read,write}` | **Built.** Shared kernel storage doors, keyed by their `id` argument with the same per-class checks as the atom. Individual IDs are not exposed as kernel bindings. |
 
 ### The learner's space
 
@@ -211,14 +218,15 @@ name, 10,000 for the bio, 32 topics of up to 100 characters each, and 16 links w
 The Sink replaces the editable atom at `urn:file:teacher/{t}/profile.json`. It never writes the
 person binding. Do not grant direct access to these files to profile readers or writers.
 
-The class catalog provider answers `urn:iki:learn:class:teacher:id:{t}` under
-`urn:cap:learn:class:list`, returning a JSON array of `{id, title, visibility}` for that
-teacher only. Visibility is `listed`, `unlisted`, or `private`. The page filters the latter
-two for visitors and does not widen access to the linked class itself. An empty array means no
-classes. A missing provider displays “Class listings are not available.” Learn does not store a
-second list in the teacher profile or query live availability. The profile and page follow the
-kernel's golden threads, so a profile write invalidates both faces and catalog changes cut the
-page's dependency when the catalog supplies a cacheable answer.
+A host using the built-in class space mounts `teacher::space_with_class_catalog([id, …])`.
+It reads `urn:iki:learn:class:teacher:id:{t}` as the caller and additionally shows visitors only
+listed classes on the profile. The teacher can see other classes on their own profile only
+with the corresponding class grants. The original `teacher::space` still supports legacy
+providers that answer the same name under the delegated `urn:cap:learn:class:list` scope.
+Neither lookup widens access to the linked class. An empty array means no classes. A missing
+provider displays “Class listings are not available.” The profile does not store another
+list or query live availability. Profile writes and changes to cacheable class listings
+invalidate the page through kernel dependencies.
 
 Non-owners get the same NotFound reply for a private profile as for a missing profile, whether
 reading the atom, page, or persistent alias.
@@ -231,6 +239,81 @@ responses past a visibility change. Serve profile photos without third-party red
 **Upgrade from older versions:** teacher state is new, so there is no migration for previous
 course data or learner releases. Provision teacher IDs, bind their gonk person IRIs, and wire
 the endpoint grants and persistent route on hosts that serve profiles.
+
+## Classes: offering a course release
+
+The host mounts `class::space([id, …])` beside the kernel file space and installs
+`class::grants([id, …])` with `Kernel::with_grants`, using the same opaque IDs. The read and
+write delegates reach only the corresponding `urn:file:class/{k}/class.json` files. Never
+give class readers or teachers those file grants. Use a kernel clock for the catalog.
+Mounting new IDs requires updating the space and its grants.
+
+The host gives a class's teachers `class::writer_scope(k)`
+(`urn:cap:learn:class:write:id:{k}`). It allows a Sink to replace that atom, and it permits
+reading the class even when it is private. Grant `class::reader_scope(k)`
+(`urn:cap:learn:class:read:id:{k}`) to eligible readers of that unlisted or private class.
+Gonk supplies group references and membership to the host, not to this module. Listing a teacher or group
+in an atom does not issue or revoke any grant. The host maintains the teacher and reader
+grants when assignments or eligibility change. Do not reuse a class ID for another offering.
+
+The Sink takes a JSON `content` argument. The Source returns these fields plus the atom's
+`id` IRI and `persistent_iri`.
+
+```json
+{
+  "title": "Practicing recall",
+  "course_release": "urn:iki:learn:course:id:sample:release:id:v1",
+  "teachers": ["t1"],
+  "pacing": "hybrid",
+  "enrollment_policy": {"kind": "open"},
+  "access_basis": "free",
+  "capacity": {"kind": "limited", "seats": 12, "waitlist": true},
+  "visibility": {"kind": "listed"},
+  "start": "2026-12-01T18:00:00Z",
+  "end": "2026-12-15T18:00:00Z",
+  "time_zone": "America/Los_Angeles",
+  "terms": "At enrollment, the teachers see the display name and contact you choose. No one sees your progress unless you publish it.",
+  "layers": ["urn:layer:recall"]
+}
+```
+
+| Dimension | Accepted values |
+|---|---|
+| Pacing | `self-paced`, `cohort`, `hybrid` |
+| Enrollment policy | `kind` of `open`, `invitation`, `approval`, or `group` with a gonk `group` IRI |
+| Access basis | `free`, `bought-singly`, `organization-seat`, `contract` |
+| Capacity | `unlimited`, or `limited` with positive `seats` and a Boolean `waitlist` |
+| Audience visibility | `kind` of `listed`, `unlisted`, or `private` with a gonk `group` IRI |
+
+The course release, teacher IDs, gonk group IRIs, and layer IRIs are references, not
+resources fetched or changed by learn when saving a class. Start and end use whole-second UTC
+date-times, with the end after the start, and the time zone is an IANA name. The class's terms
+are plain text, available before enrollment. The author must say what is shared, with whom,
+and when. A class's teachers see the display name and contact chosen at enrollment, nothing
+else from the roster. A sponsoring organization may require visibility of that enrollment
+and a completion notification. When no organization runs the class, no one sees individual
+progress unless the learner publishes it. This atom stores the policy, not rosters,
+attendance, payments, or enrollment decisions.
+
+Each composition returns a JSON array of `{id, title, visibility}` rows sorted by opaque
+class ID. Course and teacher listings include matching offerings the caller can read. The
+catalog includes only listed classes in the half-open class window `start <= now < end`,
+regardless of the enrollment policy and access basis. Appearing in it is not an admission
+or capacity decision. The atom, page, and their non-time-dependent compositions follow
+kernel dependency threads. A write invalidates the changed class without cutting another
+class's atom or page. The catalog is not cached because time alone can change it.
+A caller without a class's grant sees the same NotFound response for an unlisted or private
+offering as for a missing one.
+
+The class page and its persistent IRI answer under the same capability as the atom. Route
+the persistent alias to the serving host without changing the IRI on a move. Do not serve
+public requests under a class grant or share HTTP caches across capabilities or visibility
+changes. This crate does not configure iriref.org.
+
+**Upgrade from older versions:** class files are new and do not migrate courses, releases, or
+teacher profiles. Opt in by mounting the class space with its storage grants and kernel clock.
+Switch teacher pages to `teacher::space_with_class_catalog` to compose under caller authority.
+Existing legacy provider mounts may stay as they are.
 
 ## Releases: sharing part of a record
 

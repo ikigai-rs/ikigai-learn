@@ -25,6 +25,10 @@ pub const EXPIRES: &str = "2027-06-30T00:00:00Z";
 pub struct TestClock(AtomicU64);
 
 impl TestClock {
+    pub fn new(millis: u64) -> Self {
+        Self(AtomicU64::new(millis))
+    }
+
     pub fn set(&self, millis: u64) {
         self.0.store(millis, Ordering::SeqCst);
     }
@@ -55,7 +59,7 @@ impl Host {
             Arc::new(ikigai_fs::cacheable_space(root.path())),
         ];
         let root_space = Arc::new(Fallback::new(spaces));
-        let clock = Arc::new(TestClock(AtomicU64::new(NOW)));
+        let clock = Arc::new(TestClock::new(NOW));
         let kernel =
             Kernel::with_meta_renderer(root_space.clone(), Arc::new(ikigai_vocab::TurtleRenderer))
                 .with_clock(clock.clone());

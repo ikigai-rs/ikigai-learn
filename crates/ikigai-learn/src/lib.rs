@@ -2,7 +2,8 @@
 //!
 //! The built parts include [`release`], the grant a learner issues over their
 //! own record, [`course`], a course release built by Lectern at a git tag, and [`teacher`],
-//! a profile and class listing bound to a gonk person.
+//! a profile and class listing bound to a gonk person. [`class`] models offerings of those
+//! releases and composes their catalog under the caller's authority.
 //! A course is a list of names, a learner's work is a ledger, review is a tuplespace, and progress is a question the kernel answers, never stored state. Every name
 //! lives under [`NAMESPACE`], singular and type first, partitioned by named keys
 //! (`urn:iki:learn:unit:name:{u}`, `urn:iki:learn:course:id:{c}:release:id:{r}`). The repository's
@@ -17,6 +18,7 @@
 /// ```
 pub const NAMESPACE: &str = "urn:iki:learn:";
 
+pub mod class;
 pub mod course;
 pub mod release;
 pub mod teacher;

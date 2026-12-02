@@ -27,7 +27,7 @@ const WRITE_DENIED: &str = "Sign in as the bound teacher with permission to edit
 const MAX_CONTENT_BYTES: usize = 64 * 1024;
 const INVALID_PROFILE: &str = "Supply a JSON profile with a display name, bio, topics, links, time zone, and publication setting.";
 
-/// The catalog's read capability, delegated to the profile page but not to its caller.
+/// The legacy class catalog provider's read capability, delegated to the profile page.
 pub const CAP_CLASS_LIST: &str = "urn:cap:learn:class:list";
 
 /// The fields a teacher can replace. No person or class membership can be submitted here.
@@ -331,8 +331,19 @@ async fn save(inv: &Invocation<'_>, id: &str, person: &str) -> Result<Representa
     atom(id, &profile, Some(person))
 }
 
-async fn classes(inv: &Invocation<'_>, id: &str, owner: bool) -> Result<Option<Vec<ClassListing>>> {
-    let rep = match inv.source_granted(&iri(class_list_name(id))?).await {
+async fn classes(
+    inv: &Invocation<'_>,
+    id: &str,
+    owner: bool,
+    caller_scoped_classes: bool,
+) -> Result<Option<Vec<ClassListing>>> {
+    let target = iri(class_list_name(id))?;
+    let result = if caller_scoped_classes {
+        inv.source(&target).await
+    } else {
+        inv.source_granted(&target).await
+    };
+    let rep = match result {
         Ok(rep) => rep,
         Err(Error::Unresolved(_) | Error::NotFound(_)) => return Ok(None),
         Err(e) => return Err(e),
@@ -413,7 +424,7 @@ fn render(id: &str, profile: &Profile, classes: Option<Vec<ClassListing>>) -> Re
                 writeln!(
                     page,
                     "<li><a href=\"{}\">{}</a></li>",
-                    attr(&format!("https://iriref.org/learn/class/id/{}", row.id)),
+                    attr(&crate::class::persistent_iri(&row.id)),
                     html(&row.title),
                 )
                 .unwrap();
@@ -429,7 +440,12 @@ fn render(id: &str, profile: &Profile, classes: Option<Vec<ClassListing>>) -> Re
     .cacheable()
 }
 
-async fn answer(inv: &Invocation<'_>, id: &str, page: bool) -> Result<Representation> {
+async fn answer(
+    inv: &Invocation<'_>,
+    id: &str,
+    page: bool,
+    caller_scoped_classes: bool,
+) -> Result<Representation> {
     let writing = inv.request.verb == Verb::Sink;
     let person = person_of(inv, id).await?;
     if writing {
@@ -446,7 +462,7 @@ async fn answer(inv: &Invocation<'_>, id: &str, page: bool) -> Result<Representa
         .validate()
         .map_err(|_| Error::Endpoint(CORRUPT.into()))?;
     if page {
-        let classes = classes(inv, id, owner).await?;
+        let classes = classes(inv, id, owner, caller_scoped_classes).await?;
         Ok(render(id, &profile, classes))
     } else {
         Ok(atom(id, &profile, owner.then_some(person.as_str()))?.cacheable())
@@ -457,6 +473,21 @@ async fn answer(inv: &Invocation<'_>, id: &str, page: bool) -> Result<Representa
 /// persistent alias. The kernel can delegate backing-store access only to exact bindings.
 /// Install the corresponding [`grants`] before serving this space.
 pub fn space<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<EndpointSpace> {
+    build_space(ids, false)
+}
+
+/// The teacher space for hosts using [crate::class::space]. The profile reads
+/// class listings under the caller's capability, not the legacy provider grant.
+pub fn space_with_class_catalog<'a>(
+    ids: impl IntoIterator<Item = &'a str>,
+) -> Result<EndpointSpace> {
+    build_space(ids, true)
+}
+
+fn build_space<'a>(
+    ids: impl IntoIterator<Item = &'a str>,
+    caller_scoped_classes: bool,
+) -> Result<EndpointSpace> {
     let description = |id: &str, title: &str, media: &str| {
         Description::new(id)
             .title(title)
@@ -478,7 +509,7 @@ pub fn space<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<EndpointSpace
         let page_id = id.to_owned();
         let profile = AsyncFnEndpoint::new("learn-teacher", move |inv| {
             let id = atom_id.clone();
-            Box::pin(async move { answer(inv, &id, false).await })
+            Box::pin(async move { answer(inv, &id, false, caller_scoped_classes).await })
         })
         .with_description(
             description("learn-teacher", "Teacher profile", JSON).action(
@@ -498,7 +529,7 @@ pub fn space<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<EndpointSpace
         let page = Arc::new(
             AsyncFnEndpoint::new("learn-teacher-page", move |inv| {
                 let id = page_id.clone();
-                Box::pin(async move { answer(inv, &id, true).await })
+                Box::pin(async move { answer(inv, &id, true, caller_scoped_classes).await })
             })
             .with_description(description(
                 "learn-teacher-page",
