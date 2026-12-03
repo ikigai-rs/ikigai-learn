@@ -32,9 +32,7 @@ impl Host {
             .with_clock(clock.clone())
             .with_grants(
                 &Capability::root(),
-                class::grants(IDS)
-                    .into_iter()
-                    .chain(teacher::grants(TEACHER)),
+                class::grants().into_iter().chain(teacher::grants(TEACHER)),
             );
         Self {
             kernel,
@@ -518,7 +516,7 @@ fn storage_and_kernel_discovery_respect_the_same_class_boundary() {
         "private",
         &sample(json!({"kind": "private", "group": GROUP})),
     );
-    let [(read_storage, _), (write_storage, _)] = class::grants(IDS);
+    let [(read_storage, _), (write_storage, _)] = class::grants();
     let visitor = public();
     let address = &class::name("private");
     assert!(matches!(
@@ -554,6 +552,11 @@ fn storage_and_kernel_discovery_respect_the_same_class_boundary() {
         assert!(text.contains("learn-class") || text.contains("urn:iki:learn:class:"));
         assert!(!text.contains(address));
         assert!(!text.contains("class/private/class.json"));
+        // No provisioned class, whatever its visibility, is named by its storage path:
+        // the kernel lists each delegation's scopes, so they must not carry IDs.
+        for id in IDS {
+            assert!(!text.contains(&class::path(id)), "{kernel_list} names {id}");
+        }
     }
 
     // A malformed private file must not replace a public miss with a disclosure.
@@ -571,6 +574,47 @@ fn storage_and_kernel_discovery_respect_the_same_class_boundary() {
     assert!(matches!(
         h.call(&writer("private"), Verb::Source, address, &[]),
         Err(Error::Endpoint(message)) if message == "Ask the host to repair the stored class."
+    ));
+}
+
+#[test]
+fn the_directory_grant_reaches_only_provisioned_classes() {
+    // The storage grants cover the class directory, so the doors' own ID check is what
+    // keeps an unprovisioned class file out of reach, even for that class's teacher.
+    let h = Host::new();
+    h.call(
+        &Capability::root(),
+        Verb::Sink,
+        &format!("urn:file:{}", class::path("rogue")),
+        &[("content", &listed().to_string())],
+    )
+    .unwrap();
+    let [(read_storage, _), (write_storage, _)] = class::grants();
+    let teacher = writer("rogue");
+    for target in [
+        class::name("rogue"),
+        class::page_name("rogue"),
+        class::persistent_iri("rogue"),
+    ] {
+        assert!(
+            matches!(
+                h.call(&teacher, Verb::Source, &target, &[]),
+                Err(Error::NotFound(message)) if message == "Check the class address and try again."
+            ),
+            "{target}"
+        );
+    }
+    assert!(matches!(
+        h.call(&teacher, Verb::Source, &read_storage, &[("id", "rogue")]),
+        Err(Error::NotFound(message)) if message == "Check the class address and try again."
+    ));
+    assert!(matches!(
+        h.call(&teacher, Verb::Sink, &write_storage, &[("id", "rogue"), ("content", &listed().to_string())]),
+        Err(Error::NotFound(message)) if message == "Check the class address and try again."
+    ));
+    assert!(matches!(
+        h.write(&teacher, "rogue", &listed()),
+        Err(Error::NotFound(message)) if message == "Check the class address and try again."
     ));
 }
 

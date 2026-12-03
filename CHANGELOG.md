@@ -5,6 +5,9 @@
 - Add class offerings with per-class permissions, persistent pages, course and teacher
   listings, and a clock-aware catalog. Hosts opt in with the class space and its storage
   grants. Existing course, release, and teacher files do not change.
+- Delegate class storage on the class directory rather than one file per ID, so
+  `urn:kernel:catalog` (which lists delegation scopes since ikigai-vocab 0.5.5) names no class.
+  `class::grants()` takes no IDs. The class file locations do not change.
 
 ## 0.2.1
 
