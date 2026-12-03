@@ -243,10 +243,13 @@ the endpoint grants and persistent route on hosts that serve profiles.
 ## Classes: offering a course release
 
 The host mounts `class::space([id, …])` beside the kernel file space and installs
-`class::grants([id, …])` with `Kernel::with_grants`, using the same opaque IDs. The read and
-write delegates reach only the corresponding `urn:file:class/{k}/class.json` files. Never
-give class readers or teachers those file grants. Use a kernel clock for the catalog.
-Mounting new IDs requires updating the space and its grants.
+`class::grants()` with `Kernel::with_grants`. The read and write delegates hold the class
+storage directory (`urn:cap:fs:read:class` and `urn:cap:fs:write:class`), and the doors reach
+only the `urn:file:class/{k}/class.json` files of provisioned IDs: an ID outside the space's
+list is not found, even for a caller with that class's grant. The grants name no class, because
+the kernel catalog lists every delegation's scopes to any caller holding
+`urn:cap:kernel:inspect`. Never give class readers or teachers file grants. Use a kernel clock
+for the catalog. Mounting new IDs requires updating the space; the grants stay the same.
 
 The host gives a class's teachers `class::writer_scope(k)`
 (`urn:cap:learn:class:write:id:{k}`). It allows a Sink to replace that atom, and it permits
