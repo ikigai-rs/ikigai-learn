@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use ikigai_core::{Capability, Error, Verb};
+use ikigai_core::{Capability, Error, Iri, Request, Verb};
 use ikigai_learn::release::{self, Release, Scope};
 
 fn completion_release() -> Release {
@@ -110,8 +110,11 @@ fn revoking_denies_the_next_read() {
     // The grant a party already holds outlives the release: the door alone refuses it.
     let party = h.party(&completion_release());
     let first = h.text_as(&party, Verb::Source, &view("completion"), &[]);
+    let request = Request::new(Verb::Source, Iri::parse(view("completion")).unwrap());
+    assert!(h.kernel.is_cached(&request, &party));
     let again = h.text_as(&party, Verb::Source, &view("completion"), &[]);
     assert_eq!(first, again);
+    assert!(h.kernel.is_cached(&request, &party));
 
     let revoked = h.text_as(&h.learner(), Verb::Delete, &release_iri(EMPLOYER), &[]);
     assert_eq!(revoked, format!("revoked {}\n", release_iri(EMPLOYER)));

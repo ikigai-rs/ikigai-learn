@@ -452,9 +452,8 @@ fn caller<'a>(inv: &'a Invocation<'_>, what: &str) -> Result<&'a str> {
     })
 }
 
-fn now(inv: &Invocation<'_>) -> Result<u64> {
-    inv.now()
-        .map(|t| t.as_millis())
+fn clock_millis(time: Option<ikigai_core::Time>) -> Result<u64> {
+    time.map(|t| t.as_millis())
         .ok_or_else(|| Error::Unsupported {
             verb: None,
             detail: "the host configured no clock, and a release's expiry is checked against one"
@@ -498,7 +497,7 @@ async fn admit(inv: &Invocation<'_>, n: &str, scope: Scope) -> Result<Admitted> 
                 release.scope_list()
             ))));
         }
-        if now(inv)? >= release.expires {
+        if clock_millis(inv.operational_now())? >= release.expires {
             return Err(Error::Denied(Denial::from(format!(
                 "the release to {who} on enrollment {n} expired at {}",
                 date_time(release.expires)
@@ -776,7 +775,7 @@ async fn issue(inv: &Invocation<'_>, n: &str, key: &str) -> Result<Representatio
             format!("`{expires_text}` is not a UTC date-time such as 2027-06-30T00:00:00Z"),
         )
     })?;
-    if expires <= now(inv)? {
+    if expires <= clock_millis(inv.now())? {
         return Err(invalid(
             "expires",
             format!("{expires_text} has already passed"),
