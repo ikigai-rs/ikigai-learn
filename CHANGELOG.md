@@ -8,6 +8,7 @@
 - Delegate class storage on the class directory rather than one file per ID, so
   `urn:kernel:catalog` (which lists delegation scopes since ikigai-vocab 0.5.5) names no class.
   `class::grants()` takes no IDs. The class file locations do not change.
+- Build for wasm32 again on a fresh resolve.
 
 ## 0.2.1
 
