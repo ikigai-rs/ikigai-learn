@@ -56,6 +56,26 @@ and this file will say what has not been tested.
   `asset_base` (seven schemes), the CDN asset mode (set to `cdn`, and left unset), unknown kind, missing `deck.toml`, invalid manifest format and both `LECTERN_COMMIT` refusals word for
   word, and the invalid-TOML and remote-load refusals by their fixed words around the detail
   they quote; the others are not pinned by a test.
+- **The builder's chapter refusals** (`tools/chapter.py`, through `tools/build_release.py`), one
+  sentence each with the same prefix: a deck whose theme is not the course's, a course theme
+  Lectern does not bundle, a chapter unit with no `book.toml`, a chapter `SUMMARY.md` does not
+  link, a book that enables MathJax or lists a URL in `additional-js` or `additional-css`, a
+  range anchor the chapter does not have (listing the anchors it has), a range whose `to` does
+  not come after its `from`, a range whose `from` or `to` heading sits inside another element of
+  the page (naming the anchor and the element), an include that leaves the course directory or
+  names a file that is not there (naming the include as written and the file that names it), an
+  ERROR line from mdBook (quoting it, with build paths made course-relative), a heading anchor
+  that cannot be a key, an mdBook that is not the pinned 0.5.4, mdBook failing on a book, and a
+  course theme whose chapter colors fail WCAG 2.2 AA contrast (naming the pair, its ratio and
+  the floor). `tools/test_build_release.py` pins them word for word except three: the
+  `additional-css` URL (the `additional-js` one is pinned), the anchor that cannot be a key,
+  and mdBook failing.
+- **`tools/install_mdbook.sh`** (run by `tools/install_lectern.sh` unless `MDBOOK` is set): two
+  sentences, prefixed `install_mdbook:`. A platform it does not pin ("mdBook 0.5.4 is pinned here
+  for x86_64 Linux, ARM Linux and Apple silicon, not {os} {arch}: install mdBook 0.5.4 another
+  way and set MDBOOK to its path.") is pinned word for word in `tools/test_build_release.py`. A
+  digest mismatch (naming the archive, the digest it has and the pinned one) is not pinned by
+  a test. `install_lectern.sh` says in one line when `MDBOOK` is set and no mdBook is fetched.
 - **`tools/install_lectern.sh`'s refusals**: an unset or short `LECTERN_COMMIT`. Not pinned by a
   test.
 - **The course endpoints' error sentences** (`crates/ikigai-learn/src/course.rs`): a key that is
@@ -83,9 +103,32 @@ and this file will say what has not been tested.
   pins the custom sentences and checks the kernel's missing-writer-scope refusal by error kind.
 - **A unit's `slides`, `outline` and `transcript` forms** are Lectern's output, served unchanged.
   Their accessibility is Lectern's and the author's; this crate has not evaluated it.
+- **A chapter unit's `page` form** is mdBook 0.5.4's page for the chapter (or its range), with
+  the course theme mapped on last. mdBook gives it `<html lang>`, a skip link, a `<main>`, a
+  labeled sidebar `<nav>` and labeled buttons. The builder measures its colors before writing it:
+  body text, links, inline code, blockquotes, table rows, the sidebar and the code block at
+  4.5:1, the icons at 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11), in every mdBook theme class, the
+  method of ikigai-tutorial's `crates/book-a11y`, and refuses a theme that fails. A range page
+  keeps the chapter's heading levels, so it may start at an `h2`. Its alt text and structure are
+  the author's.
+- **mdBook's sidebar toggle and menu bar, repaired on every chapter page.** mdBook 0.5.4's toggle
+  is a `<label>` with `aria-controls` (and `aria-expanded` once its script runs), which a label
+  may not carry (axe: `aria-allowed-attr`, critical; WCAG 2.2 SC 4.1.2). It cannot take focus,
+  and it sits with the book's title in a menu bar outside every landmark (axe: `region`). The
+  builder (`repair_page` in `tools/chapter.py`) rewrites the markup. The menu bar gets
+  `role="banner"`. The toggle becomes a `<button>` with the label's id, `title`, `aria-label`
+  and `aria-controls`, so mdBook's `book.js` writes `aria-expanded` to the button. The builder
+  adds one script, `ikigai-learn-a11y.js`, last after the book's own scripts: it toggles the
+  sidebar on the button's click, sets `aria-expanded` at load, shows the button and hides a
+  plain no-ARIA label that stays for a reader with scripts off. A book that repairs the same
+  markup (the ikigai Book's `js/a11y.js`) looks for a `<label>` and a menu bar with no role,
+  finds a button and a banner, and does nothing, so the page carries one repair, never two.
+- **The section and page sentences** (`crates/ikigai-learn/src/course.rs`): a deck has slides,
+  not sections; an anchor outside the unit's sections (listing them); a form a unit's kind does
+  not build (listing its forms). Pinned by error kind in `crates/ikigai-learn/tests/course.rs`.
 
 As the crate adds output people read, each is listed here with its form and its test. The planned
-ones are a unit's `page` and `handout` forms, question and exercise text, check results and
+ones are a unit's `handout` form, question and exercise text, check results and
 verdicts.
 
 ### Not ours to fix, still ours to report
@@ -117,13 +160,26 @@ which no one has evaluated.
 | Class page structure, terms, labels, and custom refusals | Pass | `cargo test --test class` |
 | Class page checked in a browser and by an automated engine | Pass | HTML fixture from `CLASS_A11Y_FIXTURE=1 cargo test --test class the_page_presents_terms -- --nocapture`. Playwright 1.60.0 with Chromium 159.0.8154.6 verified headings, terms, 320 CSS px reflow, and keyboard scrolling. axe-core 4.11.1 reported 11 passes, zero violations, and zero incomplete results for the selected WCAG A and AA tags. |
 | Class page read by a screen reader | Blocked | No screen-reader session was run. |
-| Unit forms checked in a browser and by an automated engine | Blocked | the sample's forms exist but have not been checked |
+| Chapter page colors (mapped theme) against WCAG 2.2 AA | Pass, for themes the builder accepts | `tools/test_build_release.py`: the sample's chapter units build under `base` and `signal`; `soft-editorial` is refused at 3.08:1 for links. The gate itself runs on every chapter build. |
+| Chapter page, ikigai Book (dispatcher, 2026-12-27) | Pass | Measured by the dispatcher in Chromium on macOS: ikigai-tutorial's `explore/lab.md` section 2 as a range unit, axe-core 4.10.3: 42 rules passed, 0 violations, 1 incomplete (color contrast, one node); no sideways scrolling at 320 CSS pixels. |
+| Chapter page, sample units, before the sidebar repair | Fail | axe-core 4.10.3 in jsdom 26.1.0 (Node 22.24.0, ikigai-tutorial's `a11y/book-dom.mjs` loader, scripts run, `color-contrast` and `target-size` off as there): `aria-allowed-attr` (critical) on `label#mdbook-sidebar-toggle`; `region` (moderate) on that label and on `.menu-title`. The dispatcher found the same in Chromium. |
+| Chapter page, sample units (`retrieval` whole, `spacing` a range), after the repair | Pass | 2026-12-27, the same jsdom run on `sample/release`: 36 rules passed, 0 violations, 3 incomplete (`aria-hidden-focus`, `landmark-one-main`, `page-has-heading-one`, none with a node) on each. With the ikigai Book's own `js/a11y.js` added to the sample book: 37 passed, 0 violations, one sidebar button. |
+| Chapter page, sample units, in a browser | Pass, in part | Firefox 159.0 headless, 2026-12-27: no sideways scrolling at 320 CSS px on both units (`scrollWidth` 308 = `clientWidth` 308); the toggle button closes and reopens the sidebar, `aria-expanded` following, with the label hidden. Keyboard Tab order was not exercised (no browser driver here), and color contrast was not run in a browser; the builder's gate measures it. |
+| Unit forms (Lectern decks) checked in a browser and by an automated engine | Blocked | the sample's deck forms exist but have not been checked in a browser |
 | Unit forms read by a screen reader | Blocked | no screen-reader session has been run |
 
 **No screen reader or other assistive technology has been used to test this repository.**
 
 ## Known limitations
 
+- mdBook 0.5's zoomable images write each image twice (a checkbox label wrapping two `<img>`
+  with the same alt text), so a screen reader may announce a chapter image twice. It is
+  mdBook's markup, unchanged here; not yet measured with a screen reader.
+- A chapter's links to other chapters of its book are not in the unit's release, so they lead
+  nowhere when the release is served alone (12 such links in ikigai-tutorial's "A week of
+  earthquakes"). Rewriting or marking them is a follow-up.
+- With scripts off, a chapter page's sidebar toggle is mdBook's mouse-only label (without its
+  ARIA), as in mdBook itself; the keyboard-reachable button needs the builder's script.
 - A refusal names a party or learner by its principal IRI, which a person may find hard to read
   aloud; the page that presents it should show the principal's display name beside it.
 
@@ -152,6 +208,9 @@ output people read.
 
 ### Change history
 
+- 2026-12-27: chapter units: repair mdBook's sidebar toggle and menu bar on every chapter page;
+  the include, container and mdBook ERROR refusals; the installer's platform sentence; the
+  dispatcher's and this change's axe-core and browser results.
 - 2026-11-28: document the class page, its refusals, and browser fixture checks.
 - 2026-11-28: document the teacher profile page, its refusals, and browser fixture checks.
 - 2026-11-28: document the release-atom migration notice and updated manifest format refusal.

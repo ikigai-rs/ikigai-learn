@@ -120,7 +120,13 @@ fn the_walk_reaches_every_resource_this_crate_binds() {
 
 /// The course doors: a host-named space (it reads the store it was handed), walked over the
 /// committed sample release under exactly the published reader grant.
-const COURSE: [&str; 4] = ["learn-course", "learn-unit", "learn-form", "learn-slide"];
+const COURSE: [&str; 5] = [
+    "learn-course",
+    "learn-unit",
+    "learn-form",
+    "learn-slide",
+    "learn-section",
+];
 
 fn course_walk() -> ikigai_conformance::Report {
     use ikigai_core::{Capability, Fallback, Kernel};
@@ -158,6 +164,13 @@ fn course_walk() -> ikigai_conformance::Report {
                 .binding("u", "recall")
                 .binding("r", "v1")
                 .binding("f", "outline"),
+        )
+        .fixture(
+            Fixture::new("learn-section", Verb::Source)
+                .capability(reader.clone())
+                .binding("u", "spacing")
+                .binding("r", "v1")
+                .binding("a", "a-worked-example"),
         )
         .fixture(
             Fixture::new("learn-slide", Verb::Source)

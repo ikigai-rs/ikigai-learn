@@ -13,7 +13,9 @@ decides which graphs exist, so there is nothing to filter afterward.
 
 Status: **the release grant is built** (`ikigai_learn::release`, ledger #4151), and **stage W1
 is built** (`ikigai_learn::course`, `tools/build_release.py`, ledger #4458): a course release
-built by Lectern at a git tag, served as the course, unit, form and slide names marked below. **Teacher profiles are built**
+built by Lectern at a git tag, served as the course, unit, form and slide names marked below.
+**Chapter units are built** (ledger #4465): a unit may be one chapter of an mdBook book, or a
+range of one, built by a pinned mdBook under the course's one Lectern theme and cited by section. **Teacher profiles are built**
 (`ikigai_learn::teacher`, ledger #4528). **Class offerings and their listings are built**
 (`ikigai_learn::class`, ledger #4529). Everything else in the map below is the plan,
 tracked as ledger #4142 and its children.
@@ -46,11 +48,12 @@ Names are singular, the type first, and every partition is by a named key.
 | Name | What it is |
 |---|---|
 | `urn:iki:learn:unit:name:{u}` | a unit: an authored Lectern deck or Book chapter, read through ikigai-fs or ikigai-repo |
-| `urn:iki:learn:unit:name:{u}:release:id:{r}` | **built.** The unit at a release's git tag, with its declared source kind (`lectern-deck`; `mdbook-chapter` planned), the Lectern commit that built it, its forms and its slides; cacheable forever |
-| `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | **built.** A face of the unit's build at a release: `slides` (Lectern's reveal HTML), `outline` and `transcript` (Lectern's outline) |
+| `urn:iki:learn:unit:name:{u}:release:id:{r}` | **built.** The unit at a release's git tag, with its declared source kind (`lectern-deck` or `mdbook-chapter`), the course theme, what built it (the Lectern commit, or the mdBook version), its forms, and its slides (a deck) or sections (a chapter, with its source file and any range); cacheable forever |
+| `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | **built.** A face of the unit's build at a release: a deck's `slides` (Lectern's reveal HTML), `outline` and `transcript` (Lectern's outline); a chapter's `page` (mdBook's HTML, showing only the unit's range) |
 | `urn:iki:learn:unit:name:{u}:form:name:{f}` | the unit as `slides` (HTML), `page` (an article), `transcript` (prose, notes and diagram descriptions, for screen readers and audio) or `handout` (PDF) |
 | `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` | **built.** One slide at a release, 1-based, citable by feedback and the tutor, naming its source file and slide number; its HTML face is the slides form plus `#/{n-1}` |
 | `urn:iki:learn:slide:unit:name:{u}:range:{spec}` | a slide range in Lectern's `#1-3,14` grammar |
+| `urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}` | **built.** One section of a chapter unit at a release: one per heading anchor in the chapter (or in the unit's range of it), citable by feedback and the tutor as a slide is, naming its source file, heading and level; its HTML face is the page form plus `#{a}` |
 | `urn:iki:learn:lift:unit:name:{u}` | the unit's structure as RDF: ikigai-markdown's lift plus a Lectern mapping |
 | `urn:iki:learn:question:unit:name:{u}:id:{q}` | a question authored inline (choice, exact, short answer, or a check script) |
 | `urn:iki:learn:key:question:id:{q}`, `urn:iki:learn:key:exercise:name:{e}` | an answer key; a reviewed exercise's key is sealed, readable only under `urn:cap:learn:key:read:course:{c}` |
@@ -159,7 +162,8 @@ and authors already write TOML for Lectern.
 (`tools/lectern-requirements.txt`). For each unit it runs `lectern assemble` (the `@from` map)
 and `lectern build` (the reveal slides and the outline), and writes a self-contained release
 directory: `{r}/course/{c}/manifest.toml` and `{r}/unit/{u}/` (`unit.toml`, `assembled.md`,
-`slides/`, `outline.md`). Lectern runs only there, never inside an endpoint, so the crate stays
+`slides/`, `outline.md`; a chapter unit's files are in "Chapter units" below). Lectern and
+mdBook run only there, never inside an endpoint, so the crate stays
 wasm-clean and Python stays out of the kernel. The PDF needs Playwright and Chromium, so it is
 built only with `--pdf` and never in CI. The builder refuses, with one sentence saying what to
 change, a URL `asset_base` (any scheme, or `//`), a source kind it does not know, a reveal
@@ -195,6 +199,100 @@ because without the release key a slide cannot resolve, or cache, for good.
 The published grant is `course::reader_grant(store)`: exactly those two. The kernel refuses a
 caller missing either before a door runs, and `urn:cap:learn:release:read`, which reads a
 learner's shared record, does not read a course.
+
+## Chapter units: one mdBook chapter, or a range of one
+
+A unit may declare `kind = "mdbook-chapter"`: `path` is the book's directory (the one holding
+`book.toml`), `chapter` the chapter's path as the book's `SUMMARY.md` links it. A unit is about
+six minutes and a Book chapter is often longer, so a unit may also name a range with `from`
+(and optionally `to`): the chapter from the heading anchored `from` up to, but not including,
+the heading anchored `to` (to the end when `to` is absent). Anchors are the ids mdBook gives
+the headings, as the built page shows them.
+
+```toml
+[unit.spacing]
+kind = "mdbook-chapter"
+path = "books/learning"
+chapter = "practice/retrieval.md"
+from = "spacing-it-out"
+to = "what-to-try-next"
+```
+
+`tools/chapter.py` builds it as a book of one: the book's directory is copied, its `SUMMARY.md`
+replaced by one entry naming the chapter, and **mdBook 0.5.4** builds it with search, print and
+the Rust playground's Run button off. The version is pinned (`tools/install_lectern.sh` installs it
+beside Lectern through `tools/install_mdbook.sh`, which checks the release archive against its
+SHA-256, and the builder refuses any other version). The installer pins mdBook's own archive
+for x86_64 Linux, Apple silicon and ARM Linux, each with its own SHA-256, and checks it with
+`sha256sum`, or `shasum -a 256` where that is missing (as on a Mac). Any other platform is
+refused: install mdBook 0.5.4 another way and set `MDBOOK` to it, and `install_lectern.sh`
+then fetches none. It is pinned because a
+release must rebuild byte for byte at its tag for years, unlike ikigai-tutorial's CI, which
+takes the newest mdBook on purpose to find breakage early. 0.5.4 is the newest release and the
+one ikigai-tutorial's Books are measured on. The release keeps the chapter's page and every
+asset it loads under `{r}/unit/{u}/page/` (mdBook's fonts and its inline SVG icons included,
+so nothing loads from another host), and `sections.json`, one entry per heading anchor kept.
+For a range, the page's `<main>` holds only the range, and only its headings are sections.
+
+**What ships.** Every file under the book's `src/` that is not Markdown goes into the release,
+in every chapter unit of that book, whether the chapter uses it or not, because mdBook copies
+them all. Nothing private may sit under `src/`.
+
+**Includes.** mdBook reads `{{#include}}`, `{{#rustdoc_include}}` and `{{#playground}}` files
+relative to the file that names them. The book is built where it sits in the course, and an
+included file outside the book but inside the course directory is copied there for the build,
+so it resolves; only what it puts into the page ships. An include that leaves the course
+directory, or names a file that is not there, is refused, naming the unit and the file:
+mdBook itself would exit 0 and publish the raw `{{#include …}}` text. Any other ERROR line
+mdBook writes (a file it cannot read as UTF-8, say) refuses the build too.
+
+The builder refuses, naming the unit, a book with no `book.toml`, a chapter `SUMMARY.md` does
+not link, a book that enables MathJax (mdBook loads it from a CDN) or lists an `additional-js`
+or `additional-css` URL, an anchor the chapter does not have, a range whose `to` does not come
+after its `from`, a range whose `from` or `to` heading sits inside another element of the page's
+`<main>` (a `<details>`, say, which the range would cut in half), a heading whose anchor cannot
+be a key, and an mdBook that is not 0.5.4.
+
+**mdBook's sidebar toggle.** mdBook 0.5.4's sidebar toggle is a `<label>` carrying
+`aria-controls` and, once its script runs, `aria-expanded`, which a label may not have, in a
+menu bar outside every landmark (axe-core 4.10.3: `aria-allowed-attr`, `region`). The builder
+repairs every chapter page's markup, whatever book it comes from. The menu bar gets
+`role="banner"`, and the toggle becomes a real `<button>` with the label's id, name and
+`aria-controls`. mdBook's `book.js` binds to that id, so it writes `aria-expanded` to the
+button. A small script the builder adds (`ikigai-learn-a11y.js`, last after the book's own)
+toggles the sidebar on the button's click. A plain label with no ARIA stays for a reader with
+scripts off and is hidden once the script runs. A book that repairs the same markup itself, like
+the ikigai Book's `js/a11y.js`, looks for a `<label>` and a menu bar without a role, finds a
+button and a banner, and does nothing, so the two repairs never both run.
+
+**One theme for both kinds.** `course.toml` names one Lectern theme (`theme = "base"`, the
+default). Every deck builds with it (`lectern build -t`), and a deck that sets another theme
+is refused. For chapters, `tools/lectern-mdbook-theme.toml` is the one table mapping Lectern's
+tokens (`--bg`, `--fg`, `--accent`, `--muted`, `--code-bg`, `--code-fg`, `--rule`, the three
+font stacks, `--fs-*` as proportions of `--fs-body`, `--lh-*`) onto mdBook's theme variables;
+the builder writes it as the last `additional-css`, the same values for every mdBook theme
+class, and hides mdBook's theme menu (one course, one theme). Syntax colors take the code color,
+with bold and italic keeping keywords and comments apart, so code reads as it does on a slide.
+
+**Contrast.** The builder then measures the cascade the built page actually links, in order,
+the way ikigai-tutorial's `crates/book-a11y` measures its Books: the same text and link pairs
+(search pairs omitted, since search is off), WCAG 2.2 AA at 4.5:1 for text and 3:1 for icons,
+plus the code block's pair, in every mdBook theme class. A theme that fails is refused with the
+pair, the ratio and what to change. With Lectern at the pin, `base`, `blue-professional`,
+`broadside`, `long-table`, `monochrome` and `signal` pass; `cartesian`, `grove`, `mat`,
+`sakura-chroma`, `soft-editorial` and `vellum` are refused, each for its `--accent` as link
+color (3.08:1 to 4.11:1).
+
+**Runnable code.** A chapter unit's runnable cell is `<ikigai-cell>`, ledger #4460's shared
+element in ikigai-web-demo, as a deck's will be; wiring it in is a follow-up, and no third
+runner is added. A book's own `additional-js` ships with its page unchanged, and the ikigai
+Book's Run cells (`js/run.js`) work in a unit when the Book's kernel is there. `run.js` loads
+`wasm/book_wasm.js` and `wasm/book_wasm_bg.wasm` from the page's root. So put the kernel's
+files (built by ikigai-tutorial's `pages.yml` from `crates/book-wasm`) in the book's
+`src/wasm/`, and mdBook copies them into `page/wasm/`. Each unit then carries its own copy,
+about 27 MB for the ikigai Book; sharing one copy across units is a later item. Without
+those files the cells say the kernel did not load, and Run stays disabled. The build-time
+check of code blocks is ledger #4461, for both kinds.
 
 ## Hosting teacher profiles
 

@@ -12,9 +12,19 @@ ikigai-learn endpoints read through the kernel (ikigai-fs or ikigai-repo):
     {out}/{release}/unit/{unit}/outline.md          `lectern build -f outline`
     {out}/{release}/unit/{unit}/handout/            `lectern build -f pdf`, only with --pdf
 
+and for an `mdbook-chapter` unit (tools/chapter.py), with mdBook at the pinned version:
+
+    {out}/{release}/unit/{unit}/unit.toml           the kind, mdBook version, theme, page
+    {out}/{release}/unit/{unit}/page/               the chapter's page and its assets
+    {out}/{release}/unit/{unit}/sections.json       one entry per heading anchor kept
+
 It refuses, with one sentence that says what to change, a URL `asset_base`, a unit whose
 source kind it does not know, a reveal deck whose `[reveal] assets` is not "vendored" or
-"local", a unit with no deck.toml, a name that cannot be a key in a
+"local", a unit with no deck.toml, a deck whose theme is not the course's, a chapter unit
+the book or SUMMARY.md cannot build (tools/chapter.py says which), a chapter range whose
+anchors do not exist, are out of order or would cut an element in half, an include that leaves
+the course directory or names no file, an ERROR line from mdBook, a course theme whose chapter colors fail WCAG 2.2
+AA contrast, an mdBook that is not the pinned version, a name that cannot be a key in a
 `urn:iki:learn:` name, an unset or mismatched LECTERN_COMMIT, and a built page that loads anything
 from another host (a release must be self-contained: a viewer's request to a CDN is a request
 nobody here controls). A refused build writes nothing.
@@ -23,6 +33,9 @@ Run it with the Python of the environment tools/install_lectern.sh made, with LE
 set to the commit installed there:
 
     LECTERN_COMMIT=<commit> VENV/bin/python tools/build_release.py COURSE_DIR RELEASE OUT_DIR [--pdf]
+
+and, when the course has a chapter unit, mdBook 0.5.4 beside lectern
+(tools/install_lectern.sh puts it there) or named by MDBOOK.
 """
 import argparse
 import json
@@ -36,10 +49,15 @@ import tomllib
 from importlib import metadata
 from pathlib import Path
 
+import chapter
+from chapter import Refusal
+
 MANIFEST_FORMAT = "urn:iki:learn:manifest:v1"
 LEGACY_MANIFEST_FORMAT = "urn:learn:manifest:v1"
-# The one source kind this stage builds. `mdbook-chapter` attaches here as a second entry.
-KINDS = {"lectern-deck"}
+# The source kinds this builder builds.
+KINDS = {"lectern-deck", "mdbook-chapter"}
+# The Lectern theme of a course that names none: Lectern's own default.
+DEFAULT_THEME = "base"
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 RELEASE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -54,10 +72,6 @@ REMOTE = re.compile(
     r"""|!\[[^\]]*\]\(\s*<?((?:https?:)?//[^)\s>]+)""",
     re.IGNORECASE,
 )
-
-
-class Refusal(Exception):
-    """A release this builder will not write; the message is the sentence to show."""
 
 
 def check_name(what, value):
@@ -127,7 +141,7 @@ def load_manifest(course_dir):
         if kind not in KINDS:
             raise Refusal(
                 f"The unit {unit!r} has source kind {kind!r}, which this builder does not know: "
-                f'set kind = "lectern-deck".'
+                'set kind = "lectern-deck" or kind = "mdbook-chapter".'
             )
         where = units[unit].get("path")
         if not isinstance(where, str) or not where:
@@ -137,10 +151,14 @@ def load_manifest(course_dir):
         if not deck_dir.is_relative_to(course_dir.resolve()):
             raise Refusal(f"The unit {unit!r} has path {where!r}, which leaves the course directory: "
                           "set a path inside it.")
+    theme = manifest.get("theme", DEFAULT_THEME)
+    if not isinstance(theme, str) or not NAME.match(theme):
+        raise Refusal(f"The course theme {theme!r} is not a Lectern theme name: set theme to a "
+                      'bundled Lectern theme, such as theme = "base".')
     return raw, manifest, order
 
 
-def check_deck(unit, deck_dir, where):
+def check_deck(unit, deck_dir, where, theme):
     path = deck_dir / "deck.toml"
     if not path.is_file():
         raise Refusal(
@@ -160,6 +178,12 @@ def check_deck(unit, deck_dir, where):
             f"The unit {unit!r} loads reveal.js from a CDN (its [reveal] assets is {assets!r}), "
             "and a release must be self-contained: set assets = \"vendored\" under [reveal] in "
             "its deck.toml."
+        )
+    if deck.get("theme", theme) != theme:
+        raise Refusal(
+            f"The unit {unit!r} sets theme {deck['theme']!r}, and its course names the theme "
+            f"{theme!r}, which every unit shares: remove theme from its deck.toml, or set it to "
+            f"{theme!r}."
         )
 
 
@@ -230,11 +254,21 @@ def check_self_contained(unit, unit_dir):
 def build(course_dir, release, out_dir, pdf):
     check_release(release)
     raw, manifest, order = load_manifest(course_dir)
+    theme = manifest.get("theme", DEFAULT_THEME)
+    books = {}
     for unit in order:
-        where = manifest["unit"][unit]["path"]
-        check_deck(unit, course_dir / where, where)
+        spec = manifest["unit"][unit]
+        where = spec["path"]
+        if spec["kind"] == "mdbook-chapter":
+            books[unit] = chapter.check_book(unit, spec, course_dir, where, read_toml)
+        else:
+            check_deck(unit, course_dir / where, where, theme)
     pin = lectern_pin()
     lectern = lectern_command()
+    # Checked before anything builds; the theme resolves through the installed Lectern.
+    mdbook = chapter.mdbook_command() if books else None
+    if books:
+        chapter.theme_tokens(theme)
     final = out_dir.resolve() / release
     with tempfile.TemporaryDirectory() as scratch:
         scratch = Path(scratch)
@@ -247,20 +281,31 @@ def build(course_dir, release, out_dir, pdf):
         env = dict(os.environ, XDG_CONFIG_HOME=str(scratch / "config"), HOME=str(scratch))
         for unit in order:
             spec = manifest["unit"][unit]
+            unit_out = root / "unit" / unit
+            if unit in books:
+                unit_out.mkdir(parents=True)
+                page, source = chapter.build_chapter(
+                    unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit])
+                (unit_out / "unit.toml").write_text(
+                    chapter.unit_toml(spec, theme, page, source), "utf-8")
+                check_self_contained(unit, unit_out)
+                continue
             deck = scratch / "unit" / unit
             shutil.copytree(course_dir / spec["path"], deck)
-            unit_out = root / "unit" / unit
             unit_out.mkdir(parents=True)
             run([lectern, "assemble", str(deck), "-o", str(unit_out / "assembled.md")], env, unit)
-            run([lectern, "build", str(deck), "-o", str(unit_out / "slides")], env, unit)
+            run([lectern, "build", str(deck), "-t", theme, "-o", str(unit_out / "slides")],
+                env, unit)
             outline = scratch / "outline" / unit
-            run([lectern, "build", str(deck), "-f", "outline", "-o", str(outline)], env, unit)
+            run([lectern, "build", str(deck), "-t", theme, "-f", "outline", "-o", str(outline)],
+                env, unit)
             shutil.copyfile(outline / "outline.md", unit_out / "outline.md")
             if pdf:
-                run([lectern, "build", str(deck), "-f", "pdf", "-o", str(unit_out / "handout")],
+                run([lectern, "build", str(deck), "-t", theme, "-f", "pdf", "-o", str(unit_out / "handout")],
                     env, unit)
             kind = spec["kind"]
-            (unit_out / "unit.toml").write_text(f'kind = "{kind}"\nlectern = "{pin}"\n', "utf-8")
+            (unit_out / "unit.toml").write_text(
+                f'kind = "{kind}"\nlectern = "{pin}"\ntheme = "{theme}"\n', "utf-8")
             check_self_contained(unit, unit_out)
         for part in ("course", "unit"):
             for built in sorted((root / part).iterdir()):

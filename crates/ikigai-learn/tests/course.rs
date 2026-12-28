@@ -44,7 +44,7 @@ fn a_release_resolves_from_its_tag_to_its_slides() {
     let course = json(&k, "urn:iki:learn:course:id:sample:release:id:v1");
     assert_eq!(course["release"], "v1");
     let modules = course["modules"].as_array().unwrap();
-    assert_eq!(modules.len(), 2);
+    assert_eq!(modules.len(), 3);
     assert_eq!(
         modules[0]["units"][0],
         "urn:iki:learn:unit:name:intro:release:id:v1"
@@ -244,5 +244,163 @@ fn canonical_templates_key_form_and_unit_partitions() {
     assert_eq!(
         ikigai_learn::course::SLIDE_TEMPLATE,
         "urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}"
+    );
+}
+
+/// The sample course's two chapter units: `retrieval` is the whole chapter, `spacing` the
+/// range from `spacing-it-out` up to, not including, `what-to-try-next`.
+#[test]
+fn a_chapter_unit_names_its_sections_whole_and_as_a_range() {
+    let k = kernel();
+    let course = json(&k, "urn:iki:learn:course:id:sample:release:id:v1");
+    let reading = &course["modules"][2];
+    assert_eq!(reading["name"], "reading");
+    assert_eq!(
+        reading["units"],
+        serde_json::json!([
+            "urn:iki:learn:unit:name:retrieval:release:id:v1",
+            "urn:iki:learn:unit:name:spacing:release:id:v1",
+        ])
+    );
+
+    let whole = json(&k, "urn:iki:learn:unit:name:retrieval:release:id:v1");
+    assert_eq!(whole["kind"], "mdbook-chapter");
+    assert_eq!(whole["mdbook"], "0.5.4");
+    assert_eq!(whole["theme"], "base");
+    assert_eq!(whole["chapter"], "books/learning/src/practice/retrieval.md");
+    assert!(whole["range"].is_null());
+    assert!(
+        whole.get("slides").is_none(),
+        "a chapter has sections, not slides"
+    );
+    let anchors = |unit: &serde_json::Value| -> Vec<String> {
+        unit["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap().rsplit(':').next().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        anchors(&whole),
+        [
+            "practice-that-sticks",
+            "retrieval-practice",
+            "spacing-it-out",
+            "a-worked-example",
+            "what-to-try-next"
+        ]
+    );
+    assert_eq!(
+        whole["forms"],
+        serde_json::json!({"page": "urn:iki:learn:unit:name:retrieval:release:id:v1:form:name:page"})
+    );
+
+    let range = json(&k, "urn:iki:learn:unit:name:spacing:release:id:v1");
+    assert_eq!(
+        range["range"],
+        serde_json::json!({"from": "spacing-it-out", "to": "what-to-try-next"})
+    );
+    assert_eq!(anchors(&range), ["spacing-it-out", "a-worked-example"]);
+
+    // The page shows only the range.
+    let (media, page) = get(
+        &k,
+        "urn:iki:learn:unit:name:spacing:release:id:v1:form:name:page",
+        &reader(),
+    )
+    .unwrap();
+    assert!(media.starts_with("text/html"), "{media}");
+    assert!(page.contains("id=\"spacing-it-out\""));
+    assert!(page.contains("id=\"a-worked-example\""));
+    for outside in [
+        "practice-that-sticks",
+        "retrieval-practice",
+        "what-to-try-next",
+    ] {
+        assert!(!page.contains(&format!("id=\"{outside}\"")), "{outside}");
+    }
+    let (_, whole_page) = get(
+        &k,
+        "urn:iki:learn:unit:name:retrieval:release:id:v1:form:name:page",
+        &reader(),
+    )
+    .unwrap();
+    assert!(whole_page.contains("id=\"what-to-try-next\""));
+    // One theme for both kinds: the course theme, as the last stylesheet, loaded locally.
+    for html in [&page, &whole_page] {
+        let theme = html
+            .find("href=\"../ikigai-learn-theme-")
+            .expect("the theme sheet");
+        assert!(
+            html.rfind("rel=\"stylesheet\"").unwrap() < theme,
+            "the theme is not the last stylesheet"
+        );
+        assert!(!html.contains("cdn.jsdelivr.net") && !html.contains("cdnjs"));
+    }
+}
+
+#[test]
+fn each_section_names_its_source_and_heading() {
+    let k = kernel();
+    for (u, a, heading, level) in [
+        (
+            "retrieval",
+            "practice-that-sticks",
+            "Practice that sticks",
+            1,
+        ),
+        ("retrieval", "retrieval-practice", "Retrieval practice", 2),
+        ("spacing", "spacing-it-out", "Spacing it out", 2),
+        ("spacing", "a-worked-example", "A worked example", 2),
+    ] {
+        let s = json(
+            &k,
+            &format!("urn:iki:learn:section:unit:name:{u}:release:id:v1:anchor:name:{a}"),
+        );
+        assert_eq!(s["heading"], heading);
+        assert_eq!(s["level"], level);
+        assert_eq!(s["source"], "books/learning/src/practice/retrieval.md");
+        assert_eq!(
+            s["html"],
+            format!("urn:iki:learn:unit:name:{u}:release:id:v1:form:name:page#{a}")
+        );
+    }
+    // Outside the range, a deck, an unknown anchor, a deck's form on a chapter: not found.
+    for iri in [
+        "urn:iki:learn:section:unit:name:spacing:release:id:v1:anchor:name:retrieval-practice",
+        "urn:iki:learn:section:unit:name:spacing:release:id:v1:anchor:name:what-to-try-next",
+        "urn:iki:learn:section:unit:name:retrieval:release:id:v1:anchor:name:nope",
+        "urn:iki:learn:section:unit:name:intro:release:id:v1:anchor:name:welcome",
+        "urn:iki:learn:unit:name:retrieval:release:id:v1:form:name:slides",
+        "urn:iki:learn:unit:name:intro:release:id:v1:form:name:page",
+    ] {
+        assert!(
+            matches!(get(&k, iri, &reader()), Err(Error::NotFound(_))),
+            "{iri}"
+        );
+    }
+    assert!(matches!(
+        get(
+            &k,
+            "urn:iki:learn:section:unit:name:retrieval:release:id:v1:anchor:name:..",
+            &reader()
+        ),
+        Err(Error::InvalidArgument { .. })
+    ));
+    // The capability rules are the slides': the published grant, and nothing less.
+    let iri = "urn:iki:learn:section:unit:name:retrieval:release:id:v1:anchor:name:spacing-it-out";
+    let course_only = Capability::root().attenuate([CAP_COURSE_READ]);
+    assert!(matches!(get(&k, iri, &course_only), Err(Error::Denied(_))));
+    get(&k, iri, &reader()).unwrap();
+    let request = Request::new(Verb::Source, Iri::parse(iri).unwrap());
+    assert!(k.is_cached(&request, &reader()), "{iri}");
+}
+
+#[test]
+fn the_section_template_is_keyed() {
+    assert_eq!(
+        course::SECTION_TEMPLATE,
+        "urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}"
     );
 }
