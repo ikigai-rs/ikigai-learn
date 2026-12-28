@@ -22,7 +22,8 @@ It refuses, with one sentence that says what to change, a URL `asset_base`, a un
 source kind it does not know, a reveal deck whose `[reveal] assets` is not "vendored" or
 "local", a unit with no deck.toml, a deck whose theme is not the course's, a chapter unit
 the book or SUMMARY.md cannot build (tools/chapter.py says which), a chapter range whose
-anchors do not exist or are out of order, a course theme whose chapter colors fail WCAG 2.2
+anchors do not exist, are out of order or would cut an element in half, an include that leaves
+the course directory or names no file, an ERROR line from mdBook, a course theme whose chapter colors fail WCAG 2.2
 AA contrast, an mdBook that is not the pinned version, a name that cannot be a key in a
 `urn:iki:learn:` name, an unset or mismatched LECTERN_COMMIT, and a built page that loads anything
 from another host (a release must be self-contained: a viewer's request to a CDN is a request

@@ -8,7 +8,8 @@
 # LECTERN_COMMIT with --no-deps and --no-build-isolation, so it pulls in nothing beyond the
 # locked set, and pip records the commit in the package's direct_url.json, which
 # tools/build_release.py checks against LECTERN_COMMIT before it builds. It ends by installing
-# the pinned mdBook into the environment's bin/ with tools/install_mdbook.sh.
+# the pinned mdBook into the environment's bin/ with tools/install_mdbook.sh, unless MDBOOK is
+# set.
 #
 # Lectern (github.com/bsletten/lectern-slides) is read-only to this repository: installed
 # from a pinned commit, never forked or changed.
@@ -36,5 +37,11 @@ python=${PYTHON:-python3.12}
   "lectern-slides @ git+https://github.com/bsletten/lectern-slides@${LECTERN_COMMIT}"
 "$venv/bin/python" -m pip check
 # The pinned mdBook for chapter units, beside lectern in the same environment, where the
-# builder looks for it (tools/install_mdbook.sh checks the archive's digest).
-"$here/install_mdbook.sh" "$venv/bin"
+# builder looks for it (tools/install_mdbook.sh checks the archive's digest). With MDBOOK
+# set, the builder runs that mdBook instead (and checks its version), so none is fetched:
+# the way to build on a platform tools/install_mdbook.sh does not pin.
+if [ -n "${MDBOOK:-}" ]; then
+  echo "install_lectern: MDBOOK is set, so no mdBook is installed; the builder runs ${MDBOOK}."
+else
+  "$here/install_mdbook.sh" "$venv/bin"
+fi

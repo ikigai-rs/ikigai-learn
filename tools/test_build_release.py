@@ -140,6 +140,25 @@ def fake_mdbook(tmp):
     return str(path)
 
 
+def append_chapter(text):
+    def edit(course):
+        path = course / "books" / "learning" / "src" / "practice" / "retrieval.md"
+        path.write_text(path.read_text() + text)
+    return edit
+
+
+def nested_include_leaves(course):
+    # An included file's own include is followed, and checked, too.
+    (course / "books" / "inner.md").write_text("{{#include ../../x.txt}}\n")
+    append_chapter("\n{{#include ../../../inner.md}}\n")(course)
+
+
+def not_utf8_include(course):
+    # mdBook writes an ERROR line for a file it cannot read as text, and exits 0.
+    (course / "books" / "learning" / "src" / "practice" / "bin.txt").write_bytes(b"\xff\xfe\n")
+    append_chapter("\n{{#include bin.txt}}\n")(course)
+
+
 SPACING = 'from = "spacing-it-out"\nto = "what-to-try-next"'
 chapter_checks = [
     (deck_theme, None,
@@ -180,6 +199,38 @@ chapter_checks = [
      "build_release: The unit 'spacing' has a range from 'spacing-it-out' to "
      "'spacing-it-out', but 'spacing-it-out' does not come after 'spacing-it-out' in "
      "practice/retrieval.md: set from to the earlier anchor and to to a later one."),
+    (append_chapter("\n{{#include ../../../../../outside.txt}}\n"), None,
+     "build_release: The unit 'retrieval' includes '../../../../../outside.txt' in "
+     "books/learning/src/practice/retrieval.md, which leaves the course directory, and a "
+     "release builds only from the course: move the file into the course directory and "
+     "include it from there."),
+    (nested_include_leaves, None,
+     "build_release: The unit 'retrieval' includes '../../x.txt' in books/inner.md, which "
+     "leaves the course directory, and a release builds only from the course: move the file "
+     "into the course directory and include it from there."),
+    (append_chapter("\n{{#include ../../not-there.txt}}\n"), None,
+     "build_release: The unit 'retrieval' includes '../../not-there.txt' in "
+     "books/learning/src/practice/retrieval.md, which is not a file: add the file there, or "
+     "correct the path."),
+    (not_utf8_include, None,
+     "build_release: mdBook reported an error on the unit 'retrieval' (Error updating "
+     "\"{{#include bin.txt}}\", Could not read file for link {{#include bin.txt}} "
+     "(books/learning/src/practice/bin.txt); stream did not contain valid UTF-8): fix the "
+     "book, then build again."),
+    (edit_book("src/practice/retrieval.md", "## Spacing it out\n",
+               "<details><summary>More</summary>\n\n## Spacing it out\n"),
+     None,
+     "build_release: The unit 'spacing' has a range at the anchor 'spacing-it-out', a heading "
+     "inside a <details> element of practice/retrieval.md, so the range would cut that "
+     "element in half: set from and to to headings outside any element, or move the heading "
+     "out of it."),
+    (edit_book("src/practice/retrieval.md", "## What to try next\n",
+               "<div class=\"aside\">\n\n## What to try next\n"),
+     None,
+     "build_release: The unit 'spacing' has a range at the anchor 'what-to-try-next', a "
+     "heading inside a <div> element of practice/retrieval.md, so the range would cut that "
+     "element in half: set from and to to headings outside any element, or move the heading "
+     "out of it."),
     (edit_manifest('theme = "base"', 'theme = "soft-editorial"'), None,
      "build_release: The course theme 'soft-editorial' fails WCAG 2.2 AA contrast on the "
      "chapter page of the unit 'retrieval': --links on --bg (a link in the text, .light) is "
@@ -280,6 +331,56 @@ with tempfile.TemporaryDirectory() as tmp:
     for token in ("--bg", "--fg", "--accent", "--code-bg", "--code-fg"):
         value = signal[token]
         assert re.search(rf"{token}:\s*{re.escape(value)}", slides), (token, value)
+
+# An include that leaves the book but stays inside the course resolves, nested includes too,
+# and the included file is in the page, not the release.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    (course / "notes").mkdir()
+    (course / "notes" / "outside.md").write_text("Text from beside the book.\n\n{{#include deeper.txt}}\n")
+    (course / "notes" / "deeper.txt").write_text("Text one include deeper.\n")
+    append_chapter("\n{{#include ../../../../notes/outside.md}}\n")(course)
+    run = subprocess.run([sys.executable, str(HERE / "build_release.py"), str(course), "v1",
+                          str(Path(tmp) / "out")], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    built = Path(tmp) / "out" / "v1" / "unit"
+    page = (built / "retrieval" / "page" / "practice" / "retrieval.html").read_text()
+    assert "<p>Text from beside the book.</p>" in page and "Text one include deeper." in page, page
+    assert "{{#include" not in page, page
+    assert not list(built.rglob("outside.md")) and not list(built.rglob("deeper.txt"))
+
+# mdBook's sidebar toggle is repaired on every chapter page: a real button with the label's
+# name, a no-script label without ARIA, the menu bar a banner, and the script that drives it.
+for u in ("retrieval", "spacing"):
+    page_dir = HERE.parent / "sample" / "release" / "v1" / "unit" / u / "page"
+    page = (page_dir / "practice" / "retrieval.html").read_text()
+    assert ('<button id="mdbook-sidebar-toggle" class="icon-button" type="button" '
+            'title="Toggle Table of Contents" aria-label="Toggle Table of Contents" '
+            'aria-controls="mdbook-sidebar" aria-expanded="false" hidden>') in page, u
+    assert ('<label id="ikigai-learn-sidebar-label" class="icon-button" '
+            'for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents">') in page, u
+    assert '<label id="mdbook-sidebar-toggle"' not in page, u
+    assert '<div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">' in page, u
+    script = re.search(r'<script src="\.\./(ikigai-learn-a11y-[0-9a-f]+\.js)"></script>', page)
+    assert script and (page_dir / script.group(1)).read_text() == chapter.SCRIPT, u
+assert chapter.repair_page(chapter.repair_page(page)) == chapter.repair_page(page)
+
+# tools/install_mdbook.sh pins three platforms and refuses any other, naming MDBOOK, before
+# it fetches anything.
+with tempfile.TemporaryDirectory() as tmp:
+    fake = Path(tmp) / "uname"
+    fake.write_text('#!/bin/sh\ncase "$1" in -s) echo Darwin;; -m) echo x86_64;; esac\n')
+    fake.chmod(0o755)
+    run = subprocess.run(["sh", str(HERE / "install_mdbook.sh"), str(Path(tmp) / "bin")],
+                         capture_output=True, text=True,
+                         env=dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}"))
+    assert run.returncode == 2, run
+    assert run.stderr.strip() == (
+        "install_mdbook: mdBook 0.5.4 is pinned here for x86_64 Linux, ARM Linux and Apple "
+        "silicon, not Darwin x86_64: install mdBook 0.5.4 another way and set MDBOOK to its "
+        "path."), run.stderr
+    assert not (Path(tmp) / "bin").exists()
 
 # The contrast arithmetic, against values WCAG's own examples give.
 assert round(chapter.ratio(chapter.parse_color("#000"), chapter.parse_color("#fff")), 2) == 21.0
