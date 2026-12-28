@@ -2,6 +2,8 @@
 format = "urn:iki:learn:manifest:v1"
 name = "sample"
 title = "Learning to learn: a sample course"
+# The one Lectern theme every unit shares, deck or chapter.
+theme = "base"
 
 [[module]]
 name = "start"
@@ -13,6 +15,11 @@ name = "practice"
 title = "Practice"
 units = ["recall"]
 
+[[module]]
+name = "reading"
+title = "Reading"
+units = ["retrieval", "spacing"]
+
 [unit.intro]
 kind = "lectern-deck"
 path = "units/intro"
@@ -20,3 +27,17 @@ path = "units/intro"
 [unit.recall]
 kind = "lectern-deck"
 path = "units/recall"
+
+# One chapter of an mdBook book, whole, and a range of the same chapter: from the heading
+# anchored `from` up to, but not including, the heading anchored `to`.
+[unit.retrieval]
+kind = "mdbook-chapter"
+path = "books/learning"
+chapter = "practice/retrieval.md"
+
+[unit.spacing]
+kind = "mdbook-chapter"
+path = "books/learning"
+chapter = "practice/retrieval.md"
+from = "spacing-it-out"
+to = "what-to-try-next"

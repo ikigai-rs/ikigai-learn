@@ -9,6 +9,13 @@
   `urn:kernel:catalog` (which lists delegation scopes since ikigai-vocab 0.5.5) names no class.
   `class::grants()` takes no IDs. The class file locations do not change.
 - Build for wasm32 again on a fresh resolve.
+- Add the `mdbook-chapter` unit kind: one chapter of an mdBook book, or a range of it between
+  two heading anchors, built by a pinned mdBook 0.5.4 into the self-contained release, with a
+  `page` form and one `urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}`
+  name per heading anchor. A course names one Lectern theme, which every deck builds with and
+  which `tools/lectern-mdbook-theme.toml` maps onto mdBook's variables; the builder refuses a
+  theme whose chapter colors fail WCAG 2.2 AA contrast. A unit's JSON now also names its theme,
+  and `unit.toml` gains a `theme` line. Releases built before this read as before.
 
 ## 0.2.1
 

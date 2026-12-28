@@ -1,0 +1,54 @@
+/* ikigai-learn: the Lectern theme 'base' on mdBook 0.5.4, from tools/lectern-mdbook-theme.toml. Generated; do not edit. */
+html.light, html.rust, html.coal, html.navy, html.ayu, html:not(.js) {
+    --bg: #fbfbfd;
+    --fg: #17171d;
+    --sidebar-bg: #fbfbfd;
+    --sidebar-fg: #17171d;
+    --sidebar-non-existant: #17171d;
+    --sidebar-active: #0e7c86;
+    --sidebar-spacer: #e4e4ea;
+    --sidebar-header-border-color: #0e7c86;
+    --scrollbar: #5b5b66;
+    --icons: #17171d;
+    --icons-hover: #0e7c86;
+    --links: #0e7c86;
+    --inline-code-color: #17171d;
+    --theme-popup-bg: #fbfbfd;
+    --theme-popup-border: #e4e4ea;
+    --theme-hover: #e4e4ea;
+    --quote-bg: #fbfbfd;
+    --quote-border: #0e7c86;
+    --table-border-color: #e4e4ea;
+    --table-header-bg: #fbfbfd;
+    --table-alternate-bg: #fbfbfd;
+    --footnote-highlight: #0e7c86;
+    --mono-font: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    --ikigai-code-bg: #0f1020;
+    --ikigai-code-fg: #e8e8f2;
+    --ikigai-font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --ikigai-font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --ikigai-lh-body: 1.42;
+    --ikigai-lh-tight: 1.14;
+    --code-font-size: 0.704em;
+    --ikigai-fs-h1: 1.926em;
+    --ikigai-fs-h2: 1.185em;
+    --color-scheme: light;
+}
+html { font-family: var(--ikigai-font-body); }
+body { line-height: var(--ikigai-lh-body); }
+:root .content h1, :root .content h2, :root .content h3,
+:root .content h4, :root .content h5, :root .content h6 {
+    font-family: var(--ikigai-font-display); line-height: var(--ikigai-lh-tight);
+}
+:root .content h1 { font-size: var(--ikigai-fs-h1); }
+:root .content h2 { font-size: var(--ikigai-fs-h2); }
+:root pre code.hljs, :root pre > code {
+    background: var(--ikigai-code-bg); color: var(--ikigai-code-fg);
+}
+:root pre [class*="hljs-"] { color: inherit; background: transparent; }
+:root pre .hljs-keyword, :root pre .hljs-title, :root pre .hljs-built_in,
+:root pre .hljs-type { font-weight: bold; }
+:root pre .hljs-comment, :root pre .hljs-quote { font-style: italic; }
+:root :not(pre) > code { background: transparent; color: var(--inline-code-color); }
+/* One course, one theme: the theme menu has nothing to choose. */
+#mdbook-theme-toggle, #theme-toggle { display: none; }

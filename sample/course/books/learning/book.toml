@@ -1,0 +1,7 @@
+# A sample mdBook book for the sample course's chapter units. Its own config only: the
+# release builder adds the course theme, and turns search, print and the playground off.
+[book]
+title = "Learning to learn: the reading"
+authors = ["ikigai-learn"]
+language = "en"
+src = "src"

@@ -7,10 +7,12 @@ set to the commit installed there:
 """
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -58,7 +60,7 @@ def no_reveal_table(course):
 def unknown_kind(course):
     manifest = course / "course.toml"
     manifest.write_text(manifest.read_text().replace(
-        '[unit.recall]\nkind = "lectern-deck"', '[unit.recall]\nkind = "mdbook-chapter"'))
+        '[unit.recall]\nkind = "lectern-deck"', '[unit.recall]\nkind = "slides-pptx"'))
 
 
 def no_deck(course):
@@ -91,8 +93,8 @@ checks = [
     (bad_format, None,
      'build_release: The course manifest must say format = "urn:iki:learn:manifest:v1": add that line.'),
     (unknown_kind, None,
-     "build_release: The unit 'recall' has source kind 'mdbook-chapter', which this builder does "
-     'not know: set kind = "lectern-deck".'),
+     "build_release: The unit 'recall' has source kind 'slides-pptx', which this builder does "
+     'not know: set kind = "lectern-deck" or kind = "mdbook-chapter".'),
     (no_deck, None,
      "build_release: The unit 'recall' has no deck.toml in units/recall: add the deck's deck.toml "
      "there, or set the unit's path in course.toml to the directory that holds it."),
@@ -104,6 +106,88 @@ checks = [
      "reinstall Lectern at LECTERN_COMMIT with tools/install_lectern.sh, or set LECTERN_COMMIT "
      "to the installed commit."),
 ]
+def edit_manifest(old, new):
+    def edit(course):
+        manifest = course / "course.toml"
+        text = manifest.read_text()
+        assert old in text, old
+        manifest.write_text(text.replace(old, new))
+    return edit
+
+
+def edit_book(name, old, new):
+    def edit(course):
+        path = course / "books" / "learning" / name
+        text = path.read_text()
+        assert old in text, old
+        path.write_text(text.replace(old, new))
+    return edit
+
+
+def deck_theme(course):
+    deck = course / "units" / "intro" / "deck.toml"
+    deck.write_text('theme = "signal"\n' + deck.read_text())
+
+
+def no_book_toml(course):
+    (course / "books" / "learning" / "book.toml").unlink()
+
+
+def fake_mdbook(tmp):
+    path = Path(tmp) / "mdbook"
+    path.write_text("#!/bin/sh\necho 'mdbook v0.4.40'\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+SPACING = 'from = "spacing-it-out"\nto = "what-to-try-next"'
+chapter_checks = [
+    (deck_theme, None,
+     "build_release: The unit 'intro' sets theme 'signal', and its course names the theme "
+     "'base', which every unit shares: remove theme from its deck.toml, or set it to 'base'."),
+    (edit_manifest('theme = "base"', 'theme = "no-such-theme"'), None,
+     "build_release: The course names the theme 'no-such-theme', which is not a theme bundled "
+     "with the installed Lectern: set theme in course.toml to a bundled Lectern theme, such as "
+     'theme = "base".'),
+    (no_book_toml, None,
+     "build_release: The unit 'retrieval' has no book.toml in books/learning: set the unit's "
+     "path in course.toml to the book's directory, the one that holds book.toml."),
+    (edit_manifest('chapter = "practice/retrieval.md"\n\n', 'chapter = "practice/missing.md"\n\n'),
+     None,
+     "build_release: The unit 'retrieval' names the chapter 'practice/missing.md', which the "
+     "book's SUMMARY.md does not link: set chapter to a path SUMMARY.md links."),
+    (edit_book("book.toml", 'src = "src"\n', 'src = "src"\n\n[output.html]\nmathjax-support = true\n'),
+     None,
+     "build_release: The unit 'retrieval' is in a book that enables MathJax, which mdBook loads "
+     "from a CDN, and a release must be self-contained: set mathjax-support = false under "
+     "[output.html] in its book.toml, or write the math another way."),
+    (edit_book("book.toml", 'src = "src"\n',
+               'src = "src"\n\n[output.html]\nadditional-js = ["https://cdn.example/x.js"]\n'),
+     None,
+     "build_release: The unit 'retrieval' is in a book whose additional-js loads "
+     "https://cdn.example/x.js from another host, and a release must be self-contained: copy "
+     "it into the book and list its path in additional-js."),
+    (edit_manifest(SPACING, 'from = "spacing-it-out"\nto = "no-such-heading"'), None,
+     "build_release: The unit 'spacing' names the anchor 'no-such-heading', which is not a "
+     "heading of practice/retrieval.md: set from and to to its heading anchors "
+     "(practice-that-sticks, retrieval-practice, spacing-it-out, a-worked-example, "
+     "what-to-try-next)."),
+    (edit_manifest(SPACING, 'from = "what-to-try-next"\nto = "spacing-it-out"'), None,
+     "build_release: The unit 'spacing' has a range from 'what-to-try-next' to "
+     "'spacing-it-out', but 'spacing-it-out' does not come after 'what-to-try-next' in "
+     "practice/retrieval.md: set from to the earlier anchor and to to a later one."),
+    (edit_manifest(SPACING, 'from = "spacing-it-out"\nto = "spacing-it-out"'), None,
+     "build_release: The unit 'spacing' has a range from 'spacing-it-out' to "
+     "'spacing-it-out', but 'spacing-it-out' does not come after 'spacing-it-out' in "
+     "practice/retrieval.md: set from to the earlier anchor and to to a later one."),
+    (edit_manifest('theme = "base"', 'theme = "soft-editorial"'), None,
+     "build_release: The course theme 'soft-editorial' fails WCAG 2.2 AA contrast on the "
+     "chapter page of the unit 'retrieval': --links on --bg (a link in the text, .light) is "
+     "3.08:1, needs 4.5:1: choose a theme whose pairs pass, or change the mapping in "
+     "tools/lectern-mdbook-theme.toml."),
+]
+
+
 def builder_is_url(value):
     spec = importlib.util.spec_from_file_location("build_release_url", HERE / "build_release.py")
     module = importlib.util.module_from_spec(spec)
@@ -111,9 +195,16 @@ def builder_is_url(value):
     return module.is_url(value)
 
 
-for edit, env, want in checks:
+for edit, env, want in checks + chapter_checks:
     got = refusal(edit, env)
     assert got == want, f"\n got: {got}\nwant: {want}"
+
+# An mdBook that is not the pinned version is refused before anything builds.
+with tempfile.TemporaryDirectory() as fake:
+    got = refusal(same, {"MDBOOK": fake_mdbook(fake)})
+    assert got == (
+        f"build_release: The mdbook at {fake}/mdbook is 'mdbook v0.4.40', not mdbook v0.5.4: "
+        "install mdBook 0.5.4 with tools/install_lectern.sh, or set MDBOOK to an mdBook 0.5.4."), got
 
 # Malformed TOML is a sentence too, naming the file (the parser's detail varies by version).
 got = refusal(bad_toml)
@@ -160,4 +251,41 @@ with tempfile.TemporaryDirectory() as tmp:
     (Path(tmp) / "index.html").write_text('<a href="https://example.org/">a link</a> <script src="reveal/reveal.js"></script>')
     builder.check_self_contained("intro", Path(tmp))
 
-print(f"ok: {len(checks) + 1} refusals, {len(loads)} remote loads refused, a link and a local load kept")
+# One theme for both kinds: a course built with a theme carries that theme's values in the
+# deck (Lectern inlines the theme) and in the chapter (the mapped sheet, last in the cascade).
+sys.path.insert(0, str(HERE))
+import chapter  # noqa: E402
+
+table = tomllib.loads((HERE / "lectern-mdbook-theme.toml").read_text())
+LECTERN_TOKENS = {"--bg", "--fg", "--accent", "--muted", "--code-bg", "--code-fg", "--rule",
+                  "--font-body", "--font-display", "--font-mono", "--lh-body", "--lh-tight",
+                  "--fs-h1", "--fs-h2", "--fs-body", "--fs-code", "--fs-small"}
+assert set(table["variables"].values()) <= LECTERN_TOKENS, table["variables"]
+assert {t for pair in table["ratios"].values() for t in pair} <= LECTERN_TOKENS
+signal = chapter.theme_tokens("signal")
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    edit_manifest('theme = "base"', 'theme = "signal"')(course)
+    run = subprocess.run([sys.executable, str(HERE / "build_release.py"), str(course), "v1",
+                          str(Path(tmp) / "out")], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    unit = Path(tmp) / "out" / "v1" / "unit"
+    for u in ("retrieval", "spacing"):
+        sheet = next((unit / u / "page").glob("ikigai-learn-theme-*.css")).read_text()
+        for var, token in table["variables"].items():
+            assert f"    {var}: {signal[token]};" in sheet, (u, var, token)
+        assert 'theme = "signal"' in (unit / u / "unit.toml").read_text()
+    slides = (unit / "intro" / "slides" / "index.html").read_text()
+    for token in ("--bg", "--fg", "--accent", "--code-bg", "--code-fg"):
+        value = signal[token]
+        assert re.search(rf"{token}:\s*{re.escape(value)}", slides), (token, value)
+
+# The contrast arithmetic, against values WCAG's own examples give.
+assert round(chapter.ratio(chapter.parse_color("#000"), chapter.parse_color("#fff")), 2) == 21.0
+assert round(chapter.ratio(chapter.parse_color("#767676"), chapter.parse_color("#fff")), 2) == 4.54
+assert chapter.parse_color("hsl(0, 0%, 100%)")[:3] == (255, 255, 255)
+assert chapter.parse_color("rgba(30, 43, 250, 0.04)") == (30, 43, 250, 0.04)
+assert chapter.over(chapter.parse_color("rgba(0, 0, 0, 0.5)"), (255, 255, 255, 1.0))[:3] == (128, 128, 128)
+
+print(f"ok: {len(checks) + len(chapter_checks) + 2} refusals, {len(loads)} remote loads refused, a link and a local load kept")

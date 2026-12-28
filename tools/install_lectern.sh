@@ -7,7 +7,8 @@
 # --require-hashes, so nothing resolves fresh. Lectern itself installs from git at exactly
 # LECTERN_COMMIT with --no-deps and --no-build-isolation, so it pulls in nothing beyond the
 # locked set, and pip records the commit in the package's direct_url.json, which
-# tools/build_release.py checks against LECTERN_COMMIT before it builds.
+# tools/build_release.py checks against LECTERN_COMMIT before it builds. It ends by installing
+# the pinned mdBook into the environment's bin/ with tools/install_mdbook.sh.
 #
 # Lectern (github.com/bsletten/lectern-slides) is read-only to this repository: installed
 # from a pinned commit, never forked or changed.
@@ -34,3 +35,6 @@ python=${PYTHON:-python3.12}
   --no-deps --no-build-isolation \
   "lectern-slides @ git+https://github.com/bsletten/lectern-slides@${LECTERN_COMMIT}"
 "$venv/bin/python" -m pip check
+# The pinned mdBook for chapter units, beside lectern in the same environment, where the
+# builder looks for it (tools/install_mdbook.sh checks the archive's digest).
+"$here/install_mdbook.sh" "$venv/bin"

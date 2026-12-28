@@ -1,0 +1,54 @@
+# The one mapping from a Lectern theme's tokens onto mdBook's theme variables
+# (mdBook 0.5.4's css/variables.css), so a deck and a chapter of one course share colors,
+# type and code styling. tools/chapter.py reads this table; tools/test_build_release.py
+# checks a chapter built with a theme carries that theme's values.
+#
+# Every mdBook theme class (.light, .rust, .coal, .navy, .ayu, and html:not(.js)) gets the
+# same values: a course has one theme, so the reader's theme menu has nothing to choose and
+# is hidden. A token the named theme does not declare falls back to Lectern's base.css.
+#
+# Muted is deliberately not used for text: several Lectern themes keep --muted below 4.5:1
+# because a slide uses it for large kicker type. On a chapter page it only colors the
+# scrollbar.
+
+# mdBook variable = Lectern token.
+[variables]
+"--bg" = "--bg"
+"--fg" = "--fg"
+"--sidebar-bg" = "--bg"
+"--sidebar-fg" = "--fg"
+"--sidebar-non-existant" = "--fg"
+"--sidebar-active" = "--accent"
+"--sidebar-spacer" = "--rule"
+"--sidebar-header-border-color" = "--accent"
+"--scrollbar" = "--muted"
+"--icons" = "--fg"
+"--icons-hover" = "--accent"
+"--links" = "--accent"
+"--inline-code-color" = "--fg"
+"--theme-popup-bg" = "--bg"
+"--theme-popup-border" = "--rule"
+"--theme-hover" = "--rule"
+"--quote-bg" = "--bg"
+"--quote-border" = "--accent"
+"--table-border-color" = "--rule"
+"--table-header-bg" = "--bg"
+"--table-alternate-bg" = "--bg"
+"--footnote-highlight" = "--accent"
+"--mono-font" = "--font-mono"
+# Not mdBook's own: the code block and the type, which mdBook sets outside variables.css
+# (highlight.css and general.css). The rules in tools/chapter.py's THEME_RULES use them.
+"--ikigai-code-bg" = "--code-bg"
+"--ikigai-code-fg" = "--code-fg"
+"--ikigai-font-body" = "--font-body"
+"--ikigai-font-display" = "--font-display"
+"--ikigai-lh-body" = "--lh-body"
+"--ikigai-lh-tight" = "--lh-tight"
+
+# A slide's sizes are for a 1280-pixel slide, so a page keeps the reader's own body size
+# and takes the theme's proportions: mdBook variable = [Lectern token, relative to token],
+# written in em.
+[ratios]
+"--code-font-size" = ["--fs-code", "--fs-body"]
+"--ikigai-fs-h1" = ["--fs-h1", "--fs-body"]
+"--ikigai-fs-h2" = ["--fs-h2", "--fs-body"]

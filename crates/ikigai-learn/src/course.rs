@@ -13,9 +13,10 @@
 //! | Name | File read | Answer |
 //! |---|---|---|
 //! | `urn:iki:learn:course:id:{c}:release:id:{r}` | `{r}/course/{c}/manifest.toml` | JSON: modules, each an ordered list of unit names |
-//! | `urn:iki:learn:unit:name:{u}:release:id:{r}` | `{r}/unit/{u}/unit.toml`, `assembled.md` | JSON: the source kind, its forms and slides |
-//! | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | `slides/index.html`, `outline.md` | the face itself |
+//! | `urn:iki:learn:unit:name:{u}:release:id:{r}` | `{r}/unit/{u}/unit.toml`, `assembled.md` or `sections.json` | JSON: the source kind, its theme, its forms and its slides or sections |
+//! | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | `slides/index.html`, `outline.md`, or the chapter's page | the face itself |
 //! | `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` | `{r}/unit/{u}/assembled.md` | JSON: the source file and slide number, and the HTML face |
+//! | `urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}` | `{r}/unit/{u}/sections.json` | JSON: the source file and heading, and the HTML face |
 use ikigai_core::{
     ArgSpec, AsyncFnEndpoint, Description, EndpointSpace, Error, FailureClass, Invocation, Iri,
     ReprType, Representation, Result, UriTemplate, Verb,
@@ -38,18 +39,22 @@ pub const UNIT_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}";
 pub const FORM_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}";
 /// One slide of a unit at a release.
 pub const SLIDE_TEMPLATE: &str = "urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}";
+/// One section of a chapter unit at a release: a heading anchor in the chapter (or in the
+/// unit's range of it).
+pub const SECTION_TEMPLATE: &str =
+    "urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}";
 
 /// The manifest format this module reads (`course.toml`'s `format` line).
 pub const MANIFEST_FORMAT: &str = "urn:iki:learn:manifest:v1";
 
 /// A unit's declared source kind.
-///
-/// Only [`SourceKind::LecternDeck`] exists in this stage. An `mdbook-chapter` kind attaches
-/// here as a second variant, with its own forms in [`SourceKind::forms`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
-    /// A Lectern deck, built by `lectern build` and `lectern assemble`.
+    /// A Lectern deck, built by `lectern build` and `lectern assemble`. Cited by slide.
     LecternDeck,
+    /// One chapter of an mdBook book, or a range of it between two heading anchors, built
+    /// by a pinned `mdbook build`. Cited by section.
+    MdbookChapter,
 }
 
 impl SourceKind {
@@ -57,6 +62,7 @@ impl SourceKind {
     pub fn parse(kind: &str) -> Option<Self> {
         match kind {
             "lectern-deck" => Some(SourceKind::LecternDeck),
+            "mdbook-chapter" => Some(SourceKind::MdbookChapter),
             _ => None,
         }
     }
@@ -65,11 +71,14 @@ impl SourceKind {
     pub fn as_str(self) -> &'static str {
         match self {
             SourceKind::LecternDeck => "lectern-deck",
+            SourceKind::MdbookChapter => "mdbook-chapter",
         }
     }
 
     /// The forms this kind builds: `(form, file under the unit's directory, media type)`.
-    /// A `handout` (the PDF) is optional and never built in CI, so it is not listed.
+    /// A `handout` (the PDF) is optional and never built in CI, so it is not listed. A
+    /// chapter's `page` has no fixed file: it is the path `unit.toml` names, so its file is
+    /// empty here.
     pub fn forms(self) -> &'static [(&'static str, &'static str, &'static str)] {
         match self {
             SourceKind::LecternDeck => &[
@@ -79,6 +88,17 @@ impl SourceKind {
                 // prose, diagrams as their description): the design note's finding.
                 ("transcript", "outline.md", "text/markdown"),
             ],
+            // The chapter page is its own transcript: prose, headings and alt text, already.
+            SourceKind::MdbookChapter => &[("page", "", "text/html")],
+        }
+    }
+
+    fn form_names(self) -> String {
+        let names: Vec<_> = self.forms().iter().map(|(f, _, _)| *f).collect();
+        match names.as_slice() {
+            [one] => one.to_string(),
+            [init @ .., last] => format!("{} or {last}", init.join(", ")),
+            [] => String::new(),
         }
     }
 }
@@ -232,12 +252,13 @@ pub fn space(store: &str) -> EndpointSpace {
         endpoint(
             "learn-form",
             "A face of a unit's build at a release",
-            "The face itself: `slides` (Lectern's reveal HTML), `outline` or `transcript` \
-                 (Markdown). NotFound for a form the unit's kind does not build.",
+            "The face itself: a deck's `slides` (Lectern's reveal HTML), `outline` or \
+                 `transcript` (Markdown), or a chapter's `page` (mdBook's HTML). NotFound for \
+                 a form the unit's kind does not build.",
             &[
                 ("u", "the unit's name"),
                 ("r", "the release: a git tag"),
-                ("f", "the form: slides, outline or transcript"),
+                ("f", "the form: slides, outline or transcript, or page"),
             ],
             &store,
             form,
@@ -249,12 +270,30 @@ pub fn space(store: &str) -> EndpointSpace {
         endpoint(
             "learn-unit",
             "A unit at a release",
-            "JSON: the unit's source kind, the Lectern commit that built it, its forms and \
-                 its slides in order. NotFound when the unit is not in the release.",
+            "JSON: the unit's source kind, its theme, what built it (the Lectern commit, or \
+                 the mdBook version), its forms, and its slides or sections in order. NotFound \
+                 when the unit is not in the release.",
             &[("u", "the unit's name"), ("r", "the release: a git tag")],
             &store,
             unit,
         )
+    );
+    space = space.bind(
+        template(SECTION_TEMPLATE),
+        endpoint(
+            "learn-section",
+            "One section of a chapter unit at a release",
+            "JSON: the section's heading anchor, its heading and level, the chapter source file \
+                 it came from, and its HTML face: the page form plus `#{a}`. NotFound for an \
+                 anchor outside the unit's chapter or range, and for a deck (cite its slides).",
+            &[
+                ("u", "the unit's name"),
+                ("r", "the release: a git tag"),
+                ("a", "the heading anchor"),
+            ],
+            &store,
+            section,
+        ),
     );
     pair!(
         SLIDE_TEMPLATE,
@@ -408,6 +447,26 @@ struct Module {
 struct UnitFile {
     kind: String,
     lectern: Option<String>,
+    mdbook: Option<String>,
+    theme: Option<String>,
+    chapter: Option<String>,
+    page: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+/// One heading of a chapter unit, as the builder writes it in `sections.json`.
+#[derive(Deserialize)]
+struct Section {
+    anchor: String,
+    level: u8,
+    heading: String,
+    source: String,
+}
+
+async fn sections(inv: &Invocation<'_>, store: &str, u: &str, r: &str) -> Result<Vec<Section>> {
+    let text = read(inv, store, &format!("{r}/unit/{u}/sections.json")).await?;
+    serde_json::from_str(&text).map_err(|e| malformed("sections.json", e))
 }
 
 fn malformed(what: &str, e: impl std::fmt::Display) -> Error {
@@ -468,31 +527,52 @@ fn unit<'a>(
     Box::pin(async move {
         let (u, r) = (key(inv, "u")?, key(inv, "r")?);
         let (kind, file) = unit_kind(inv, store, u, r).await?;
-        let assembled = read(inv, store, &format!("{r}/unit/{u}/assembled.md")).await?;
         let base = unit_iri(u, r);
         let forms: serde_json::Map<_, _> = kind
             .forms()
             .iter()
             .map(|(f, _, _)| (f.to_string(), json!(format!("{base}:form:name:{f}"))))
             .collect();
-        let slides: Vec<_> = slides(&assembled)
-            .iter()
-            .map(|s| {
-                format!(
-                    "urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{}",
-                    s.number
-                )
-            })
-            .collect();
-        Ok(json_repr(json!({
+        let mut body = json!({
             "@id": base,
             "unit": u,
             "release": r,
             "kind": kind.as_str(),
-            "lectern": file.lectern,
+            "theme": file.theme,
             "forms": forms,
-            "slides": slides,
-        })))
+        });
+        match kind {
+            SourceKind::LecternDeck => {
+                let assembled = read(inv, store, &format!("{r}/unit/{u}/assembled.md")).await?;
+                let slides: Vec<_> = slides(&assembled)
+                    .iter()
+                    .map(|s| {
+                        format!(
+                            "urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{}",
+                            s.number
+                        )
+                    })
+                    .collect();
+                body["lectern"] = json!(file.lectern);
+                body["slides"] = json!(slides);
+            }
+            SourceKind::MdbookChapter => {
+                let sections: Vec<_> = sections(inv, store, u, r)
+                    .await?
+                    .iter()
+                    .map(|s| section_iri(u, r, &s.anchor))
+                    .collect();
+                body["mdbook"] = json!(file.mdbook);
+                body["chapter"] = json!(file.chapter);
+                body["range"] = if file.from.is_some() || file.to.is_some() {
+                    json!({ "from": file.from, "to": file.to })
+                } else {
+                    serde_json::Value::Null
+                };
+                body["sections"] = json!(sections);
+            }
+        }
+        Ok(json_repr(body))
     })
 }
 
@@ -502,12 +582,22 @@ fn form<'a>(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Representation>> + Send + 'a>> {
     Box::pin(async move {
         let (u, r, f) = (key(inv, "u")?, key(inv, "r")?, key(inv, "f")?);
-        let (kind, _) = unit_kind(inv, store, u, r).await?;
+        let (kind, file) = unit_kind(inv, store, u, r).await?;
         let Some((_, path, media)) = kind.forms().iter().find(|(name, _, _)| *name == f) else {
             return Err(Error::NotFound(format!(
-                "a {} unit has no form `{f}`: ask for slides, outline or transcript",
-                kind.as_str()
+                "a {} unit has no form `{f}`: ask for {}",
+                kind.as_str(),
+                kind.form_names()
             )));
+        };
+        let path = if path.is_empty() {
+            let page = file
+                .page
+                .filter(|p| p.split('/').all(is_key))
+                .ok_or_else(|| malformed("unit.toml", "a chapter unit names no usable page"))?;
+            page
+        } else {
+            path.to_string()
         };
         let body = read(inv, store, &format!("{r}/unit/{u}/{path}")).await?;
         Ok(Representation::new(
@@ -548,6 +638,45 @@ fn slide<'a>(
             "source": s.source,
             "sourceSlide": s.source_slide,
             "html": format!("{}:form:name:slides#/{}", unit_iri(u, r), n - 1),
+        })))
+    })
+}
+
+fn section_iri(u: &str, r: &str, a: &str) -> String {
+    format!("urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}")
+}
+
+fn section<'a>(
+    inv: &'a Invocation<'_>,
+    store: &'a str,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Representation>> + Send + 'a>> {
+    Box::pin(async move {
+        let (u, r, a) = (key(inv, "u")?, key(inv, "r")?, key(inv, "a")?);
+        let (kind, _) = unit_kind(inv, store, u, r).await?;
+        if kind != SourceKind::MdbookChapter {
+            return Err(Error::NotFound(format!(
+                "unit `{u}` at release `{r}` is a {} and has slides, not sections: cite its slides",
+                kind.as_str()
+            )));
+        }
+        let all = sections(inv, store, u, r).await?;
+        let Some(s) = all.iter().find(|s| s.anchor == a) else {
+            return Err(Error::NotFound(format!(
+                "unit `{u}` at release `{r}` has no section anchored `{a}`: its sections are {}",
+                all.iter()
+                    .map(|s| format!("`{}`", s.anchor))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        };
+        Ok(json_repr(json!({
+            "@id": section_iri(u, r, a),
+            "unit": unit_iri(u, r),
+            "anchor": a,
+            "level": s.level,
+            "heading": s.heading,
+            "source": s.source,
+            "html": format!("{}:form:name:page#{a}", unit_iri(u, r)),
         })))
     })
 }
