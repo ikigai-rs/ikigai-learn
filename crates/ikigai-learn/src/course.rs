@@ -295,6 +295,23 @@ pub fn space(store: &str) -> EndpointSpace {
             section,
         ),
     );
+    space = space.bind(
+        template(crate::question::QUESTION_TEMPLATE),
+        endpoint(
+            "learn-question",
+            "One question or exercise of a unit at a release",
+            "JSON: the question's kind, prompt and options (or an exercise's minutes, checks \
+                 and prediction), its card, and its provenance: the slide or section it sits \
+                 in. Never its key. NotFound for an id the unit does not declare.",
+            &[
+                ("u", "the unit's name"),
+                ("r", "the release: a git tag"),
+                ("q", "the question's id"),
+            ],
+            &store,
+            |inv, store| Box::pin(crate::question::question(inv, store)),
+        ),
+    );
     pair!(
         SLIDE_TEMPLATE,
         "urn:learn:slide:unit:{u}:release:{r}:number:{n}",
@@ -381,7 +398,7 @@ pub(crate) fn is_key(value: &str) -> bool {
 }
 
 /// A key bound from the request: a name that is also one path segment of the store.
-fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
+pub(crate) fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
     let value = inv
         .bindings
         .get(var)
@@ -401,7 +418,7 @@ fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
 
 /// Read one file of a release through the kernel, narrowed to read under the store and
 /// nothing else.
-async fn read(inv: &Invocation<'_>, store: &str, path: &str) -> Result<String> {
+pub(crate) async fn read(inv: &Invocation<'_>, store: &str, path: &str) -> Result<String> {
     let iri = Iri::parse(format!("urn:file:{store}/{path}"))
         .map_err(|e| Error::Endpoint(format!("a release path is not an IRI: {e}")))?;
     let repr = inv
@@ -418,7 +435,7 @@ async fn read(inv: &Invocation<'_>, store: &str, path: &str) -> Result<String> {
         .map_err(|_| Error::Endpoint(format!("`{path}` in the release is not UTF-8")))
 }
 
-fn json_repr(value: serde_json::Value) -> Representation {
+pub(crate) fn json_repr(value: serde_json::Value) -> Representation {
     Representation::new(ReprType::new(JSON), value.to_string().into_bytes()).cacheable()
 }
 
@@ -444,13 +461,13 @@ struct Module {
 }
 
 #[derive(Deserialize)]
-struct UnitFile {
+pub(crate) struct UnitFile {
     kind: String,
     lectern: Option<String>,
     mdbook: Option<String>,
     theme: Option<String>,
-    chapter: Option<String>,
-    page: Option<String>,
+    pub(crate) chapter: Option<String>,
+    pub(crate) page: Option<String>,
     from: Option<String>,
     to: Option<String>,
 }
@@ -507,7 +524,7 @@ fn course<'a>(
     })
 }
 
-async fn unit_kind(
+pub(crate) async fn unit_kind(
     inv: &Invocation<'_>,
     store: &str,
     u: &str,
@@ -572,6 +589,14 @@ fn unit<'a>(
                 body["sections"] = json!(sections);
             }
         }
+        let page = file.page.as_deref().filter(|p| p.split('/').all(is_key));
+        let questions: Vec<_> =
+            crate::question::lift(inv, store, u, r, kind, page, file.chapter.as_deref())
+                .await?
+                .iter()
+                .map(|(q, _)| crate::question::question_iri(u, r, &q.id))
+                .collect();
+        body["questions"] = json!(questions);
         Ok(json_repr(body))
     })
 }

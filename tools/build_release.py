@@ -187,6 +187,83 @@ def check_deck(unit, deck_dir, where, theme):
         )
 
 
+SEALED = Path("sealed") / "keys"
+DIRECTIVE = re.compile(r"<!--\s*@(question|key)\b(.*?)-->", re.S)
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def directives(text):
+    """Each `<!-- @question … -->` or `<!-- @key … -->` outside fenced code: (line, word, body)."""
+    out, fence, kept = [], None, []
+    for line in text.split("\n"):
+        m = FENCE.match(line)
+        if fence is None and m:
+            fence = m.group(1)
+            kept.append("")
+        elif fence is not None:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) \
+                    and not line.strip().strip(fence[0]):
+                fence = None
+            kept.append("")
+        else:
+            kept.append(line)
+    plain = "\n".join(kept)
+    for m in DIRECTIVE.finditer(plain):
+        out.append((plain.count("\n", 0, m.start()) + 1, m.group(1), m.group(2)))
+    return out
+
+
+def check_keys_sealed(course_dir, manifest, order):
+    """Refuse a unit source that carries a key, or a unit that could ship the sealed path."""
+    sealed = (course_dir / SEALED).resolve()
+    seen = set()
+    for unit in order:
+        spec = manifest["unit"][unit]
+        where = (course_dir / spec["path"]).resolve()
+        if where.is_relative_to(sealed.parent) or sealed.is_relative_to(where):
+            raise Refusal(
+                f"The unit {unit!r} has path {spec['path']!r}, which holds or sits in the sealed "
+                f"path {SEALED.as_posix()}/, and a renderer would read its keys: move the keys "
+                "or the unit so neither holds the other.")
+        if spec["kind"] == "mdbook-chapter":
+            files = [where / "src" / spec.get("chapter", "")]
+        else:
+            files = sorted(where.rglob("*.md"))
+        keys_path = sealed / f"{unit}.toml"
+        keys = read_toml(keys_path).get("question", {}) if keys_path.is_file() else {}
+        for path in files:
+            if path in seen or not path.is_file():
+                continue
+            seen.add(path)
+            ids = {}
+            rel = path.relative_to(course_dir.resolve()).as_posix()
+            for line, word, body in directives(path.read_text("utf-8")):
+                if word == "key":
+                    raise Refusal(
+                        f"The unit {unit!r} has a @key directive in {rel} at line {line}, and "
+                        "a key never reaches a deck, a chapter or a release: remove it and put "
+                        f"the key in {SEALED.as_posix()}/{unit}.toml.")
+                qid = re.search(r"\bid=(\S+)", body)
+                if not qid:
+                    continue
+                qid = qid.group(1)
+                if qid in ids:
+                    raise Refusal(
+                        f"The unit {unit!r} has the question id {qid!r} twice in {rel}, at lines "
+                        f"{ids[qid]} and {line}, and two units of one page never share an id: "
+                        "give each question its own id.")
+                ids[qid] = line
+                answer = keys.get(qid, {}).get("answer") if isinstance(keys.get(qid), dict) else None
+                kind = re.search(r"\bkind=(\S+)", body)
+                if isinstance(answer, str) and answer.strip() and not (kind and kind.group(1) == "choice") \
+                        and answer.strip().casefold() in body.casefold():
+                    raise Refusal(
+                        f"The unit {unit!r} shows the key of question {qid!r} in its directive in "
+                        f"{rel} at line {line}, and a key never reaches published HTML: remove it "
+                        "from the directive; it belongs only in "
+                        f"{SEALED.as_posix()}/{unit}.toml.")
+
+
 def lectern_pin():
     """The commit the installed Lectern came from, checked against LECTERN_COMMIT."""
     pin = os.environ.get("LECTERN_COMMIT", "")
@@ -263,6 +340,7 @@ def build(course_dir, release, out_dir, pdf):
             books[unit] = chapter.check_book(unit, spec, course_dir, where, read_toml)
         else:
             check_deck(unit, course_dir / where, where, theme)
+    check_keys_sealed(course_dir, manifest, order)
     pin = lectern_pin()
     lectern = lectern_command()
     # Checked before anything builds; the theme resolves through the installed Lectern.

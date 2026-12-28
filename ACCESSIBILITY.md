@@ -37,6 +37,13 @@ and this file will say what has not been tested.
 
 ### In scope
 
+- **Question refusals and cards** (`crates/ikigai-learn/src/question.rs`, `key.rs`, and the
+  builder's key refusals in `tools/build_release.py`): one sentence each, naming the unit and
+  the line, pinned word for word in `tests/question.rs` and `tools/test_build_release.py`. A
+  card's text is plain words in reading order (label with an exercise's minutes, the prediction
+  before the task, the prompt, options as `a. …`), pinned by `docs/card-vectors.json`; no
+  meaning rests on layout or color. No renderer shows a card yet; the plugin items will, and
+  no screen reader has been run on one.
 - **The release refusals** (`crates/ikigai-learn/src/release.rs`): one sentence each, naming what
   was wrong and what to do, for a scope that is not one or is never released, an expiry that is
   not a UTC date-time or has passed, a release to the learner themselves, a caller who is not the

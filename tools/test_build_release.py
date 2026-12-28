@@ -239,6 +239,50 @@ chapter_checks = [
 ]
 
 
+def write_keys(unit, text):
+    def edit(course):
+        keys = course / "sealed" / "keys"
+        keys.mkdir(parents=True, exist_ok=True)
+        (keys / f"{unit}.toml").write_text(text)
+    return edit
+
+
+def both(*edits):
+    def edit(course):
+        for e in edits:
+            e(course)
+    return edit
+
+
+SHORT = ("\n<!-- @question id=define-spacing kind=short\n"
+         "prompt: What is spaced practice? (Hint: practice spread over days.)\n-->\n")
+key_checks = [
+    (edit_book("src/practice/retrieval.md", "## Spacing it out\n",
+               "## Spacing it out\n\n<!-- @key define-spacing practice spread over days -->\n"),
+     None,
+     "build_release: The unit 'retrieval' has a @key directive in "
+     "books/learning/src/practice/retrieval.md at line 15, and a key never reaches a deck, a "
+     "chapter or a release: remove it and put the key in sealed/keys/retrieval.toml."),
+    (both(append_chapter(SHORT + SHORT)), None,
+     "build_release: The unit 'retrieval' has the question id 'define-spacing' twice in "
+     "books/learning/src/practice/retrieval.md, at lines 40 and 44, and two units of one page "
+     "never share an id: give each question its own id."),
+    (both(append_chapter(SHORT),
+          write_keys("retrieval", '[question.define-spacing]\nanswer = "Practice spread over days."\n')),
+     None,
+     "build_release: The unit 'retrieval' shows the key of question 'define-spacing' in its "
+     "directive in books/learning/src/practice/retrieval.md at line 40, and a key never "
+     "reaches published HTML: remove it from the directive; it belongs only in "
+     "sealed/keys/retrieval.toml."),
+    (both(lambda course: shutil.copytree(course / "units" / "intro", course / "sealed" / "intro"),
+          edit_manifest('path = "units/intro"', 'path = "sealed/intro"')), None,
+     "build_release: The unit 'intro' has path 'sealed/intro', which holds or sits in the sealed "
+     "path sealed/keys/, and a renderer would read its keys: move the keys or the unit so "
+     "neither holds the other."),
+]
+chapter_checks += key_checks
+
+
 def builder_is_url(value):
     spec = importlib.util.spec_from_file_location("build_release_url", HERE / "build_release.py")
     module = importlib.util.module_from_spec(spec)

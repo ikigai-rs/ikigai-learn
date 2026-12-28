@@ -2,6 +2,12 @@
 
 ## 0.2.2 (unreleased)
 
+- Add inline questions and exercises: one `@question` HTML-comment directive for decks and
+  chapters, parsed with refusals naming the unit and line, lifted to
+  `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` with provenance and a card;
+  sealed keys at `sealed/keys/{u}.toml`, served only under
+  `urn:cap:learn:key:read:course:id:{c}`; the builder refuses key-like content in a source.
+  A unit's JSON gains a `questions` list.
 - Add class offerings with per-class permissions, persistent pages, course and teacher
   listings, and a clock-aware catalog. Hosts opt in with the class space and its storage
   grants. Existing course, release, and teacher files do not change.

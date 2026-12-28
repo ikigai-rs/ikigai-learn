@@ -17,7 +17,8 @@ built by Lectern at a git tag, served as the course, unit, form and slide names 
 **Chapter units are built** (ledger #4465): a unit may be one chapter of an mdBook book, or a
 range of one, built by a pinned mdBook under the course's one Lectern theme and cited by section. **Teacher profiles are built**
 (`ikigai_learn::teacher`, ledger #4528). **Class offerings and their listings are built**
-(`ikigai_learn::class`, ledger #4529). Everything else in the map below is the plan,
+(`ikigai_learn::class`, ledger #4529). **Inline questions and sealed keys are built**
+(`ikigai_learn::question`, `ikigai_learn::key`, ledger #4466). Everything else in the map below is the plan,
 tracked as ledger #4142 and its children.
 
 ## What the design encodes
@@ -55,8 +56,8 @@ Names are singular, the type first, and every partition is by a named key.
 | `urn:iki:learn:slide:unit:name:{u}:range:{spec}` | a slide range in Lectern's `#1-3,14` grammar |
 | `urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}` | **built.** One section of a chapter unit at a release: one per heading anchor in the chapter (or in the unit's range of it), citable by feedback and the tutor as a slide is, naming its source file, heading and level; its HTML face is the page form plus `#{a}` |
 | `urn:iki:learn:lift:unit:name:{u}` | the unit's structure as RDF: ikigai-markdown's lift plus a Lectern mapping |
-| `urn:iki:learn:question:unit:name:{u}:id:{q}` | a question authored inline (choice, exact, short answer, or a check script) |
-| `urn:iki:learn:key:question:id:{q}`, `urn:iki:learn:key:exercise:name:{e}` | an answer key; a reviewed exercise's key is sealed, readable only under `urn:cap:learn:key:read:course:{c}` |
+| `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` | **built.** A question or exercise written inline as a `@question` directive, lifted at a release: its kind (`choice`, `short`, `exercise`), prompt, options, an exercise's `minutes`, checks and prediction, its card, and its provenance (file, and slide or section); never its key. See "Questions and exercises" below |
+| `urn:iki:learn:key:course:id:{c}:release:id:{r}:unit:name:{u}:question:id:{q}` | **built.** A sealed answer key, from `sealed/keys/{u}.toml` in the course repository; Denied to every caller without `urn:cap:learn:key:read:course:id:{c}` |
 | `urn:iki:learn:exercise:name:{e}` | an exercise: the task, the prediction to write first, whether an agent may help (`allowed`, `draft-only`, `none`), the evidence that counts as done, the rubric |
 | `urn:iki:learn:check:exercise:name:{e}:name:{k}` | a check, as an ikigai-script resource |
 | `urn:iki:learn:course:id:{c}` | a course; its public persistent IRI is `https://iriref.org/learn/course/id/{course}` |
@@ -293,6 +294,88 @@ files (built by ikigai-tutorial's `pages.yml` from `crates/book-wasm`) in the bo
 about 27 MB for the ikigai Book; sharing one copy across units is a later item. Without
 those files the cells say the kernel did not load, and Run stays disabled. The build-time
 check of code blocks is ledger #4461, for both kinds.
+
+## Questions and exercises: one directive for decks and chapters
+
+A question is written inside a unit's Markdown, the same way in a Lectern deck and an mdBook
+chapter, as an HTML comment, so a renderer without the card plugin builds the unit and shows
+nothing (mdBook 0.5.4 and `lectern assemble` keep the comment as it is):
+
+```markdown
+<!-- @question id=why-test kind=choice
+prompt: Which helps you remember more a week later?
+option a: Rereading the chapter
+option b: Testing yourself on it
+-->
+
+<!-- @question id=recall-three kind=exercise minutes=5 check=script,self
+predict: How many of the three techniques will you recall
+  without looking?
+prompt: Write the three techniques from memory, then compare.
+-->
+```
+
+The grammar, which `ikigai_learn::question::parse` implements:
+
+```text
+directive = "<!--" ws "@question" attrs NL { field NL } "-->"
+attrs     = { ws name "=" value }      ; id (required), kind (required), minutes, check
+kind      = "choice" | "short" | "exercise"
+field     = "prompt:" text              ; required, once
+          | "option" ws ID ":" text     ; choice only, two or more
+          | "predict:" text             ; exercise only, asked before the task
+          | ws text                     ; continues the field above
+```
+
+- `id` is a key, unique in its unit and in its page: two units cut from one chapter never
+  share an id, and the builder refuses a page that repeats one.
+- **An exercise states its own time**: `minutes=` is required on an exercise, and the card
+  shows it beside the unit's reading time; it never counts toward the unit's six minutes.
+- **Checks**: `check=script` (a program compares the answer, ledger #4150
+  sandbox), `check=self` (the learner compares their answer with the key), or
+  both. `person` is reserved and refused until it is built.
+- **The key stays sealed until hand-in**: a `self` check declares that it needs the key
+  afterwards (`"selfCheckOpens": "after-hand-in"`); how a host opens one key to one learner
+  after a hand-in is a later item, and nothing here opens one.
+- A directive inside fenced code is an example, not a question. A directive never holds a key:
+  an `answer`, `key`, `correct` or `solution` field, or a `@key` directive, is refused.
+
+Each refusal is one sentence naming the unit and the line: `Unit `intro`, line 3: the question
+has no id: add `id=` with a name of letters, digits, dots, hyphens and underscores.`
+
+**The lift.** `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` reads the unit's
+built files through the kernel, cacheable and hanging from their golden threads: a deck's
+`assembled.md` (provenance: the slide and its `@from` source file and number) or a chapter's
+page (provenance: the chapter file and the section heading above the directive). Only the
+page's `<main>` is read, which the builder cuts to the unit's range, so a directive belongs to
+the unit whose range holds it. The unit's JSON lists its questions. A learner's answer is not
+part of this.
+
+**Sealed keys.** Keys are per-unit TOML files at `sealed/keys/{u}.toml` in the course
+repository (`[question.{q}]` with `answer = …`), outside every path a renderer reads. A host
+mounts each course's keys at its tag as `urn:file:{sealed}/{c}/{r}/` on a store no course
+reader holds, and serves `key::space(sealed)`. The key answers only under
+`urn:cap:learn:key:read:course:id:{c}` (the published `key::holder_grant(sealed, c)`), never
+cached, and reads only that course's files; a course reader, a learner, another course's key
+holder and a holder of the file scope alone are Denied (`tests/question.rs`). The builder
+refuses, with a sentence, a `@key` directive in any deck or chapter source, a declared
+question's key shown in its own directive, a question id repeated in one source file, and a
+unit whose path holds or sits in `sealed/`. A choice's key is an option id, which its directive
+names on purpose, so only a short answer's or an exercise's key is matched against it.
+
+**The card contract.** A renderer's card shows, in this order: the label (`Question: choose
+one`, `Question: write a short answer`, or `Exercise, about N minutes`), an exercise's
+prediction (`First, predict: …`) before the task, the prompt, and a choice's options as
+`a. …`. Never a key, never an expected answer. `Question::card()` gives the structure and its
+plain text, and `docs/card-vectors.json` pins the vectors (directive in, card out), which the
+lectern-slides plugin and the mdBook preprocessor items pin too:
+
+| Directive | Card text |
+|---|---|
+| `kind=choice`, two options | `Question: choose one` / prompt / `a. Rereading the chapter` / `b. Testing yourself on it` |
+| `kind=short` | `Question: write a short answer` / prompt |
+| `kind=exercise minutes=5`, with `predict:` | `Exercise, about 5 minutes` / `First, predict: …` / prompt |
+| `kind=exercise minutes=1` | `Exercise, about 1 minute` / prompt |
 
 ## Hosting teacher profiles
 

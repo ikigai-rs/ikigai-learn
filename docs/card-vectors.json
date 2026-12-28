@@ -1,0 +1,57 @@
+[
+  {
+    "name": "a choice question",
+    "directive": "<!-- @question id=why-test kind=choice\nprompt: Which helps you remember more a week later?\noption a: Rereading the chapter\noption b: Testing yourself on it\n-->",
+    "card": {
+      "kind": "choice",
+      "label": "Question: choose one",
+      "predict": null,
+      "prompt": "Which helps you remember more a week later?",
+      "options": [
+        {"id": "a", "text": "Rereading the chapter"},
+        {"id": "b", "text": "Testing yourself on it"}
+      ],
+      "minutes": null,
+      "text": "Question: choose one\nWhich helps you remember more a week later?\na. Rereading the chapter\nb. Testing yourself on it"
+    }
+  },
+  {
+    "name": "a short-answer question",
+    "directive": "<!-- @question id=define-spacing kind=short\nprompt: In one sentence, what is spaced practice?\n-->",
+    "card": {
+      "kind": "short",
+      "label": "Question: write a short answer",
+      "predict": null,
+      "prompt": "In one sentence, what is spaced practice?",
+      "options": [],
+      "minutes": null,
+      "text": "Question: write a short answer\nIn one sentence, what is spaced practice?"
+    }
+  },
+  {
+    "name": "an exercise that asks for a prediction first",
+    "directive": "<!-- @question id=recall-three kind=exercise minutes=5 check=script,self\npredict: How many of the three techniques will you recall\n  without looking?\nprompt: Write the three techniques from memory, then compare.\n-->",
+    "card": {
+      "kind": "exercise",
+      "label": "Exercise, about 5 minutes",
+      "predict": "How many of the three techniques will you recall without looking?",
+      "prompt": "Write the three techniques from memory, then compare.",
+      "options": [],
+      "minutes": 5,
+      "text": "Exercise, about 5 minutes\nFirst, predict: How many of the three techniques will you recall without looking?\nWrite the three techniques from memory, then compare."
+    }
+  },
+  {
+    "name": "a one-minute exercise",
+    "directive": "<!-- @question id=plan-week kind=exercise minutes=1 check=self\nprompt: Plan three review sessions for this week.\n-->",
+    "card": {
+      "kind": "exercise",
+      "label": "Exercise, about 1 minute",
+      "predict": null,
+      "prompt": "Plan three review sessions for this week.",
+      "options": [],
+      "minutes": 1,
+      "text": "Exercise, about 1 minute\nPlan three review sessions for this week."
+    }
+  }
+]
