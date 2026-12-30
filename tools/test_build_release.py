@@ -819,6 +819,26 @@ with tempfile.TemporaryDirectory() as tmp:
         assert f'href="https://books.example/read/v1/practice/retrieval.html{suffix}"' in root
 
 
+# Only headings removed by the range leave the unit. Other fragment targets may
+# belong to author HTML, footnotes or mdBook itself.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    script_book(course)
+    with (course / "course.toml").open("a") as manifest:
+        manifest.write('from = "middle"\nto = "last"\n'
+                       '[book."books/learning"]\npublished = "https://books.example/read/"\n')
+    (course / "books/learning/src/README.md").write_text(
+        "# First\n\n[Omitted](practice/retrieval.md)\n\n## Middle\n\n"
+        "[Before](#first) [After](index.html#last) [Here](#middle)\n\n"
+        '<span id="note">Note</span> [Note](#note)\n\n## Last\n')
+    builder.build(course, "v1", Path(tmp) / "out", False)
+    html = (Path(tmp) / "out/v1/unit/root/page/index.html").read_text()
+    for heading in ("first", "last"):
+        assert f'href="https://books.example/read/index.html#{heading}"' in html
+    assert 'href="#middle"' in html and 'href="#note"' in html
+    assert "Omitted" not in html
+
+
 # With hashing disabled the two chapters generate different sidebars called toc.js.
 def unhashed_book(course):
     shutil.rmtree(course)

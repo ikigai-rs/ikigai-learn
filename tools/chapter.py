@@ -357,7 +357,7 @@ def chapter_page(source):
     return path.with_name("index.html") if path.stem.lower() == "readme" else path.with_suffix(".html")
 
 
-def chapter_links(chapters, page, published):
+def chapter_links(chapters, page, omitted, published):
     """Resolve reader navigation in book coordinates, independent of the shared asset root."""
     pages = {}
     for source in chapters:
@@ -369,11 +369,13 @@ def chapter_links(chapters, page, published):
     def navigate(url):
         link = urlsplit(url.strip())
         path = unquote(link.path)
-        if link.scheme or link.netloc or not path or path.startswith("/"):
+        if link.scheme or link.netloc or path.startswith("/"):
             return url
         relative = Path(posixpath.normpath(page.parent / path))
-        target = pages.get(relative)
-        if target is None or target == page or not published:
+        target = pages.get(relative) if path else page
+        if target == page and unquote(link.fragment) not in omitted:
+            return url
+        if target is None or not published:
             return url
         return published.rstrip("/") + "/" + quote(target.as_posix()) + url.strip()[len(link.path):]
 
@@ -592,7 +594,7 @@ class Headings(HTMLParser):
 
 
 def cut(unit, chapter, text, start, end):
-    """The page with <main> holding only [start, end), and the headings it keeps."""
+    """The page with <main> holding only [start, end), the retained headings and omitted heading IDs."""
     headings = Headings(text).found
     ids = [h[1] for h in headings]
     for name in (start, end):
@@ -612,7 +614,7 @@ def cut(unit, chapter, text, start, end):
         )
     kept = headings[lo:hi]
     if start is None and end is None:
-        return text, kept
+        return text, kept, set()
     for name, at in ((start, lo), (end, hi)):
         if name is not None and headings[at][4] is not None:
             raise Refusal(
@@ -625,7 +627,8 @@ def cut(unit, chapter, text, start, end):
     main_close = text.index("</main>")
     first = headings[lo][3]
     last = headings[hi][3] if hi < len(headings) else main_close
-    return text[:main_open] + "\n" + text[first:last] + text[main_close:], kept
+    omitted = set(ids) - set(ids[lo:hi])
+    return text[:main_open] + "\n" + text[first:last] + text[main_close:], kept, omitted
 
 
 TOGGLE = re.compile(r'<label id="mdbook-sidebar-toggle"([^>]*)>(.*?)</label>', re.S)
@@ -724,7 +727,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
         if (out / extra).exists() and out / extra != page:
             (out / extra).unlink()
     text = repair_page(page.read_text("utf-8"))
-    text, kept = cut(unit, chapter, text, spec.get("from"), spec.get("to"))
+    text, kept, omitted = cut(unit, chapter, text, spec.get("from"), spec.get("to"))
     page.write_text(text, "utf-8")
     for level, anchor, heading, _, _ in kept:
         if not anchor or not ANCHOR.match(anchor):
@@ -752,7 +755,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
     try:
         used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
                                       spec.get("assets", []), work_src,
-                                      chapter_links(chapters, page_rel, published))
+                                      chapter_links(chapters, page_rel, omitted, published))
     except chapter_assets.AssetError as error:
         raise Refusal(f"The unit {unit!r} {error}") from error
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()
