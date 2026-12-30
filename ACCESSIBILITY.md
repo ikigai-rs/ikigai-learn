@@ -162,7 +162,8 @@ and this file will say what has not been tested.
   table or unknown field names the setting and suggests a correction.
   `tools/test_chapter_links.py` pins these sentences and checks the description
   on links to chapter folders, the book root and chapters with Markdown titles or
-  spaces in their paths.
+  spaces in their paths. Its `test_chapter_titles` checks that the page title and
+  sidebar preserve literal punctuation from code spans in the chapter name.
 - **Shared chapter assets** (`tools/chapter_assets.py`) use relative URLs for the
   theme, fonts, images and sidebar scripts. The chapter retains its headings, alt text
   and fragment links. Scripts resolve named assets against `path_to_root`. The scripted

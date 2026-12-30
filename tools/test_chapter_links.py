@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from html import escape
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -66,6 +67,20 @@ class ChapterLinks(unittest.TestCase):
     def test_selected_chapter_with_spaces_and_brackets(self):
         self.build(source="my ch.md", entry='[S [1]](<my ch.md> "t")')
         self.assertIn("S [1]", (self.out / "v1/unit/lesson/page/toc.html").read_text())
+
+    def test_chapter_titles(self):
+        for title, expected in (
+            ("Use `Vec<T>` here", "Use Vec<T> here"),
+            ("`<head>` and `&amp;`", "<head> and &amp;"),
+            ("`_x_`", "_x_"),
+            ("S [1]", "S [1]"),
+        ):
+            page = self.build(entry=f"[{title}](lesson.md)")
+            sidebar = (self.out / "v1/unit/lesson/page/toc.html").read_text()
+            with self.subTest(title=title, location="page"):
+                self.assertIn(f"<title>{escape(expected)} - Learning to learn: the reading</title>", page)
+            with self.subTest(title=title, location="sidebar"):
+                self.assertIn(f'>{escape(expected)}</a>', sidebar)
 
     def test_local_targets(self):
         (self.src / "notes.txt").write_text("Notes")

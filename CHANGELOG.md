@@ -3,7 +3,8 @@
 ## 0.2.2 (unreleased)
 
 - Chapter links now recognize spaces in paths, brackets in titles, Markdown link
-  titles, chapter folders and the book's root page. Commented chapters no longer
+  titles, chapter folders and the book's root page. Page titles and sidebar links
+  preserve punctuation in inline code. Commented chapters no longer
   count. The builder names the page and unresolved link and refuses file addresses,
   unused book tables and unknown book fields.
 

@@ -33,6 +33,7 @@ import os
 import posixpath
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tomllib
@@ -765,8 +766,8 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(course_dir / rel, tree / rel)
     work_src = work / config.get("book", {}).get("src", "src")
-    # The parsed label is plain text. Keep literal brackets inside the new link.
-    title = chapters[chapter].translate(str.maketrans({"\\": r"\\", "[": r"\[", "]": r"\]"}))
+    # Keep plain text from code spans literal when mdBook parses the new summary.
+    title = chapters[chapter].translate(str.maketrans({c: "\\" + c for c in string.punctuation}))
     # A book of one: SUMMARY.md names only the chapter, as a prefix chapter (unnumbered).
     (work_src / "SUMMARY.md").write_text(f"# Summary\n\n[{title}]({quote(chapter)})\n", "utf-8")
     (work / THEME_FILE).write_text(theme_css(theme), "utf-8")
