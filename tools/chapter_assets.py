@@ -7,9 +7,52 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
+import tinycss2
+from tinycss2.serializer import serialize_string_value
+
 
 def relative(target, parent):
     return quote(Path(os.path.relpath(target, parent)).as_posix())
+
+
+def css(text, relocate):
+    """Follow imports and url() tokens, including those inside nested rules."""
+    tokens = tinycss2.parse_component_value_list(text)
+    changed = False
+
+    def visit(items):
+        nonlocal changed
+        importing = False
+        for token in items:
+            if token.type in ("whitespace", "comment"):
+                continue
+            if token.type == "url" or (importing and token.type == "string"):
+                new = relocate(token.value)
+                if new != token.value:
+                    quoted = '"' + serialize_string_value(new) + '"'
+                    token.representation = f"url({quoted})" if token.type == "url" else quoted
+                    changed = True
+            elif token.type == "function":
+                if token.lower_name == "url":
+                    for arg in token.arguments:
+                        if arg.type == "string":
+                            new = relocate(arg.value)
+                            if new != arg.value:
+                                arg.representation = '"' + serialize_string_value(new) + '"'
+                                changed = True
+                else:
+                    visit(token.arguments)
+            elif hasattr(token, "content"):
+                visit(token.content)
+            importing = token.type == "at-keyword" and token.lower_value == "import"
+
+    visit(tokens)
+    return tinycss2.serialize(tokens) if changed else text
+
+
+# The tag matters: a code example, comment or arbitrary data attribute cannot publish a file.
+SOURCES = {"audio", "embed", "iframe", "img", "input", "script", "source", "track", "video"}
+LINKS = {"a", "area", "link", "image", "use", "script"}
 
 
 class Page(HTMLParser):
@@ -19,16 +62,38 @@ class Page(HTMLParser):
         super().__init__()
         self.relocate = relocate
         self.edits = []
+        self.style = False
+
+    def handle_data(self, data):
+        if self.style:
+            new = css(data, self.relocate)
+            if data != new:
+                start = self.lines[self.getpos()[0] - 1] + self.getpos()[1]
+                self.edits.append((start, start + len(data), new))
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self.style = False
 
     def handle_starttag(self, tag, attrs):
+        self.style = tag == "style"
         changes = {}
         for name, value in attrs:
             if not value:
                 continue
-            if name in ("src", "href", "poster", "xlink:href") or (tag == "object" and name == "data"):
+            if ((name == "src" and tag in SOURCES) or (name in ("href", "xlink:href") and tag in LINKS)
+                    or (tag, name) in (("object", "data"), ("video", "poster"))):
                 new = self.relocate(value)
-                if new != value:
-                    changes[name] = new
+            elif name == "srcset" and tag in ("img", "source"):
+                new = re.sub(r"(^|,)(\s*)([^,\s]+(?:,[^\s]+)?)",
+                             lambda m: m[1] + m[2] + self.relocate(m[3].rstrip(",")) +
+                             ("," if m[3].endswith(",") else ""), value)
+            elif name == "style":
+                new = css(value, self.relocate)
+            else:
+                continue
+            if new != value:
+                changes[name] = new
         if not changes:
             return
         raw = self.get_starttag_text()
@@ -54,30 +119,53 @@ class Page(HTMLParser):
 ATTRIBUTE = re.compile(r'''\s+([^\s=/>]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)''')
 
 
-def publish(out, page, local, shared):
+def publish(out, page, local, shared, named, src):
+    """Walk from the cut page and explicit script dependencies, never from a directory."""
     # toc.js computes links from the document, but the no-script iframe needs its own
     # unit-relative navigation. Keep both HTML documents local to the unit.
     documents = {page, out / "toc.html"}
+    pending = [out / name for name in named] + [page]
+    seen = set()
+    used = set()
 
     def relocate(url):
+        url = url.strip()
         parsed = urlsplit(url)
         if parsed.scheme or parsed.netloc or not parsed.path:
             return url
         target = (document.parent / unquote(parsed.path)).resolve()
-        if not target.is_relative_to(out) or target in documents or not target.is_file():
+        if not target.is_relative_to(out) or not target.is_file():
             return url
-        path = relative(shared / target.relative_to(out), destination.parent)
+        pending.append(target)
+        base = local if target in documents else shared
+        if base == folder:
+            return url
+        path = relative(base / target.relative_to(out), destination.parent)
         return path + url[len(parsed.path):]
 
-    for document in sorted(documents):
-        if document.is_file():
-            destination = local / document.relative_to(out)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_text(Page(relocate).render(document.read_text("utf-8")), "utf-8")
+    while pending:
+        document = pending.pop()
+        if document in seen:
+            continue
+        seen.add(document)
+        folder = local if document in documents else shared
+        destination = folder / document.relative_to(out)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if folder == shared:
+            used.add(destination)
+        suffix = document.suffix.lower()
+        if suffix in (".html", ".htm", ".svg"):
+            text = Page(relocate).render(document.read_text("utf-8"))
+            destination.write_text(text, "utf-8")
+        elif suffix == ".css":
+            text = css(document.read_text("utf-8"), relocate)
+            destination.write_text(text, "utf-8")
+        elif not destination.exists():
+            shutil.copyfile(document, destination)
 
-    for source in sorted(out.rglob("*")):
-        if source.is_file() and source not in documents:
-            target = shared / source.relative_to(out)
-            if not target.exists():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, target)
+    # The bundled font licenses travel with the fonts. Never treat an author's file
+    # with a matching name as a renderer license.
+    for name in ("fonts/OPEN-SANS-LICENSE.txt", "fonts/SOURCE-CODE-PRO-LICENSE.txt"):
+        if (out / name).is_file() and not (src / name).exists() and (shared / "fonts").is_dir():
+            shutil.copyfile(out / name, shared / name)
+    return used

@@ -9,3 +9,5 @@ uvicorn>=0.30
 watchfiles>=0.21
 # Its build backend, so lectern installs with --no-build-isolation from the locked set.
 hatchling
+# The chapter builder follows CSS loads without mistaking comments or strings for URLs.
+tinycss2

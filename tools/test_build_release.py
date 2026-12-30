@@ -522,6 +522,26 @@ key_checks = [
 ]
 chapter_checks += key_checks
 
+# Script-only assets are source-relative files. Refuse bad declarations before publishing.
+def chapter_assets(value):
+    return edit_manifest("[unit.spacing]", f"[unit.spacing]\nassets = {value}")
+
+
+chapter_checks += [
+    (chapter_assets(f'["{name}"]'), None,
+     f"build_release: The unit 'spacing' names the asset {name!r}, which is not a file inside "
+     "the book's source directory: fix the path or remove it from assets.")
+    for name in ("missing.wasm", "../book.toml", "practice", "https://example.org/kernel.wasm")
+] + [
+    (chapter_assets('"kernel.wasm"'), None,
+     "build_release: The unit 'spacing' needs a list of asset paths: set assets to an array of "
+     "file names relative to the book's source directory."),
+    (chapter_assets('["practice/retrieval.md"]'), None,
+     "build_release: The unit 'spacing' names the asset 'practice/retrieval.md', which mdBook "
+     "did not build as an asset: name a file mdBook copies or remove it from assets."),
+]
+
+
 
 def builder_is_url(value):
     spec = importlib.util.spec_from_file_location("build_release_url", HERE / "build_release.py")
@@ -585,6 +605,46 @@ for load in loads:
 with tempfile.TemporaryDirectory() as tmp:
     (Path(tmp) / "index.html").write_text('<a href="https://example.org/">a link</a> <script src="reveal/reveal.js"></script>')
     builder.check_self_contained("intro", Path(tmp))
+
+# Exercise a nested page, CSS imports and script-only files together. Resolve the URLs
+# after moving the release, including the no-script sidebar's link back to this unit.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    src = course / "books/learning/src"
+    (src / "kernel.wasm").write_bytes(b"\0asm")
+    (src / "loader.js").write_text("fetch(new URL('kernel.wasm', document.currentScript.src))")
+    chapter_assets('["kernel.wasm"]')(course)
+    (src / "style.css").write_text('@import "practice/more.css"; /* url(private.txt) */')
+    (src / "practice/more.css").write_text(
+        '@import "../style.css"; p {background: url("paper%20grain.png?v=1#x")}')
+    (src / "practice/paper grain.png").write_bytes(b"texture")
+    insert_chapter("## A worked example\n",
+                   '<link rel="stylesheet" href="../style.css">\n\n'
+                   '<script src="../loader.js"></script>\n\n')(course)
+    out = Path(tmp) / "out"
+    builder.build(course, "v1", out, False)
+    release = Path(tmp) / "any folder" / "nested"
+    release.parent.mkdir()
+    (out / "v1").rename(release)
+    for pattern in ("kernel.wasm", "curve.svg", "loader.js", "paper grain.png", "book-*.js",
+                    "ikigai-learn-a11y-*.js", "fonts-*.css"):
+        matches = list(release.rglob(pattern))
+        assert len(matches) == 1, (pattern, matches)
+    loader = next(release.rglob("loader.js"))
+    assert (loader.parent / "kernel.wasm").read_bytes() == b"\0asm"
+    assert (loader.parent / "practice/paper grain.png").read_bytes() == b"texture"
+    for u in ("retrieval", "spacing"):
+        directory = release / "unit" / u / "page"
+        page = directory / "practice/retrieval.html"
+        toc = directory / "toc.html"
+        assert 'href="practice/retrieval.html"' in toc.read_text()
+        for document in (page, toc):
+            for url in re.findall(r'(?:src|href)="([^"#]+)"', document.read_text()):
+                assert not url.startswith("/") and ":" not in url, url
+                resolved = (document.parent / url).resolve()
+                assert resolved.is_relative_to(release.resolve()) and resolved.is_file(), url
+        assert ("curve.svg" in page.read_text()) == (u == "spacing")
 
 # One theme for both kinds: a course built with a theme carries that theme's values in the
 # deck (Lectern inlines the theme) and in the chapter (the mapped sheet, last in the cascade).

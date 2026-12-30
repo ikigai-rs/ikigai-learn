@@ -393,6 +393,22 @@ def check_book(unit, spec, course_dir, where, read_toml):
                     f"list its path in {key}."
                 )
     src = book_dir / config.get("book", {}).get("src", "src")
+    assets = spec.get("assets", [])
+    if not isinstance(assets, list) or not all(isinstance(a, str) for a in assets):
+        raise Refusal(
+            f"The unit {unit!r} needs a list of asset paths: set assets to an array of "
+            "file names relative to the book's source directory."
+        )
+    for name in assets:
+        asset = src / name
+        if (not name or is_url(name) or "\\" in name or "\0" in name
+                or Path(name).is_absolute() or ".." in Path(name).parts
+                or not asset.resolve().is_relative_to(src.resolve())
+                or not asset.is_file()):
+            raise Refusal(
+                f"The unit {unit!r} names the asset {name!r}, which is not a file inside "
+                "the book's source directory: fix the path or remove it from assets."
+            )
     summary = src / "SUMMARY.md"
     title = summary_title(summary.read_text("utf-8"), chapter) if summary.is_file() else None
     if title is None:
@@ -615,8 +631,8 @@ def repair_page(text):
 
 
 def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared):
-    """Build one chapter unit into unit_out/page/ and write its sections. Returns the page's
-    path under unit_out."""
+    """Build one chapter unit into unit_out/page/ and write its sections. Return its relative
+    page path, chapter source and the shared files this unit uses."""
     book_dir, config, src, title = book
     chapter = spec["chapter"]
     # The book is built where it sits in the course (tree/{its path}), so an include that
@@ -689,14 +705,21 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
             f"{floor:.1f}:1: choose a theme whose pairs pass, or change the mapping in "
             "tools/lectern-mdbook-theme.toml."
         )
-    chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared)
+    for name in spec.get("assets", []):
+        if not (out / name).is_file() or out / name in (page, out / "toc.html"):
+            raise Refusal(
+                f"The unit {unit!r} names the asset {name!r}, which mdBook did not build "
+                "as an asset: name a file mdBook copies or remove it from assets."
+            )
+    used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
+                                  spec.get("assets", []), work_src)
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()
     sections = [
         {"anchor": anchor, "level": level, "heading": heading, "source": source}
         for level, anchor, heading, _, _ in kept
     ]
     (unit_out / "sections.json").write_text(json.dumps(sections, indent=1, ensure_ascii=False) + "\n", "utf-8")
-    return ("page" / page_rel).as_posix(), source
+    return ("page" / page_rel).as_posix(), source, used
 
 
 def where_of(book_dir, course_dir):
