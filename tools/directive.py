@@ -457,7 +457,10 @@ def readable(text):
     """The text a reader of an HTML or SVG page meets: text, comments, and the alt, title,
     label and value attributes; never a script, a style sheet or the viewport tag, which the
     renderers write."""
-    text = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", text, flags=re.S)
+    # A CDATA section is read on its own, then escaped, so a `<` left inside never starts a
+    # tag that hides the words after the section (the match unescapes it again).
+    text = re.sub(r"<!\[CDATA\[(.*?)\]\]>",
+                  lambda m: html.escape(readable(m.group(1)), quote=False), text, flags=re.S)
     text = re.sub(r"<(script|style)\b[^>]*?(?<!/)>.*?</\1\s*>", " ", text, flags=re.S | re.I)
     # The viewport tag a renderer writes on every page (`initial-scale=1.0`) is no reader's text.
     text = re.sub(r"<meta\s[^>]*name\s*=\s*[\"']?viewport\b[^>]*>", " ", text, flags=re.I)
@@ -471,3 +474,26 @@ def readable(text):
         at = m.end()
     out.append(text[at:])
     return "".join(out)
+
+
+def without_comments(text):
+    """A page's text with its comments removed, so a key split by a comment
+    (`purple <!-- x -->heron`) is joined again."""
+    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+
+SCRIPT = re.compile(r"<script\b[^>]*?(?<!/)>(.*?)</script\s*>", re.S | re.I)
+DATA_ATTRIBUTE = re.compile(
+    r"""\sdata-[^\s"'>/=]*\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", re.I)
+
+
+def author_values(text):
+    """The values an author's HTML page holds outside its reader text: each inline script's
+    body and each data- attribute's value, one item each, never the markup around them, so a
+    short key does not match a tag's number (`colspan="5"`)."""
+    text = without_comments(text)
+    values = [m.group(1) for m in SCRIPT.finditer(text)]
+    rest = re.sub(r"<(script|style)\b[^>]*?(?<!/)>.*?</\1\s*>", " ", text, flags=re.S | re.I)
+    for tag in re.finditer(r"<[^>]*>", rest):
+        values += [a or b or c for a, b, c in DATA_ATTRIBUTE.findall(tag.group(0))]
+    return [v for v in values if v.strip()]

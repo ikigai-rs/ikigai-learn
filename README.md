@@ -319,7 +319,7 @@ must use relative paths to existing files. The builder follows literal relative 
 dynamic imports, ignores bare names such as `import("node:fs")` and leaves computed
 paths to the author. List their targets in `assets`. A template literal without
 substitutions counts as a literal path. The builder follows references in shared XHTML
-and checks it for remote loads and answer text.
+(`.xhtml` and `.xht`) and checks it for remote loads and answer text.
 The builder refuses links to folders without a chapter index. Link directly to a
 file such as `folder/index.html`. Frames also need a file. For a page on another
 site or Book, use its full `https://` address.
@@ -504,8 +504,14 @@ refused by its line only, never its text.
   one page included. Every text file is read, a file that is not UTF-8 too (each byte that is
   not decodes to U+FFFD). A binary file (a NUL byte in its first 8 KB: a picture, a font) is
   not text and is never matched; an SVG or HTML source is matched as a reader meets it, never
-  its coordinates or markup. An XHTML source is also matched whole, including scripts and
-  attributes; `book.toml` and `deck.toml` are not matched as sources, since
+  its coordinates or markup. An HTML source (`.html`, `.htm`) is also matched by the values
+  of its inline scripts and `data-` attributes, each on its own, never by its markup: so a
+  key `5` builds beside `colspan="5"` and is refused in `<script>var n = 5;</script>` or
+  `data-n="5"`. An XHTML source (`.xhtml`, `.xht`) is also matched whole, including scripts
+  and attributes, and whole with its comments removed (`purple <!-- x -->heron`); an HTML or
+  XHTML source is read once more with its comments removed, and a CDATA section is read as
+  text, so a `<` inside one hides nothing after it. An SVG source is matched as a reader
+  meets it only, never whole: a short key would match a coordinate. `book.toml` and `deck.toml` are not matched as sources, since
   neither is copied into a release and the built check reads what they produce. So a key `5`
   builds beside an ordinary picture, and a key `html` beside `[output.html]`. The match
   collapses whitespace, unescapes HTML, reads curly quotes as plain ones and folds case, for
