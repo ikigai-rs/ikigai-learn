@@ -539,6 +539,14 @@ chapter_checks += [
      "the book's source directory: fix the path or remove it from assets.")
     for name in ("missing.wasm", "../book.toml", "practice", "https://example.org/kernel.wasm")
 ] + [
+    (both(link("books/learning/src/link.wasm", "../book.toml"), chapter_assets('["link.wasm"]')),
+     None, "build_release: The unit 'spacing' names the asset 'link.wasm', which is not a file "
+     "inside the book's source directory: fix the path or remove it from assets."),
+    (both(write("books/learning/src/remote.css", "p {background: url(https://example.org/a)}"),
+          chapter_assets('["remote.css"]')), None,
+     "build_release: The unit 'spacing' builds a page that loads https://example.org/a from "
+     "another host, and a release must be self-contained: remove that load or use a relative "
+     "path to a file in the book."),
     (chapter_assets('"kernel.wasm"'), None,
      "build_release: The unit 'spacing' needs a list of asset paths: set assets to an array of "
      "file names relative to the book's source directory."),
@@ -639,6 +647,11 @@ with tempfile.TemporaryDirectory() as tmp:
     (src / "practice/more.css").write_text(
         '@import "../style.css"; p {background: url("paper%20grain.png?v=1#x")}')
     (src / "practice/paper grain.png").write_bytes(b"texture")
+    (src / "practice/double.png").write_bytes(b"large")
+    (src / "practice/icon.png").write_bytes(b"icon")
+    insert_chapter("## A worked example\n",
+                   '<img srcset="curve.svg 1x, double.png 2x" alt="Curve">\n\n'
+                   '<span style="background:url(icon.png)">Note</span>\n\n')(course)
     insert_chapter("## A worked example\n",
                    '<link rel="stylesheet" href="../style.css">\n\n'
                    '<script src="../loader.js"></script>\n\n')(course)
@@ -670,6 +683,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 resolved = (document.parent / url).resolve()
                 assert resolved.is_relative_to(release.resolve()) and resolved.is_file(), url
         assert ("curve.svg" in page.read_text()) == (u == "spacing")
+        if u == "spacing":
+            for name in ("double.png", "icon.png"):
+                url = re.search(rf'([./a-z-]+/{re.escape(name)})', page.read_text())[1]
+                assert (page.parent / url).resolve() == (loader.parent / "practice" / name).resolve()
+                assert (page.parent / url).is_file()
 
 # Measure a chapter-only release using the same input on both sides of the change.
 # The kernel is a fixed-size stand-in, not a copy of the ikigai Book.
@@ -913,6 +931,24 @@ for name, edit, where in [
             "that answer in its own words, set taught = true for the question in "
             "sealed/keys/intro.toml."), (name, got)
         assert not (Path(tmp) / "out").exists()
+
+# Shared files still pass through the independent built-text key check.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    chapter_assets('["notes.txt"]')(course)
+    write("books/learning/src/notes.txt", "A made-up sample list: two, five and eleven days.")(course)
+    source_check = builder.scan_sources
+    builder.scan_sources = lambda *args: None
+    try:
+        builder.build(course, "v1", Path(tmp) / "out", False)
+    except builder.Refusal as e:
+        assert "question 'plan-reviews' in its built page assets/sample/retrieval/notes.txt" in str(e), e
+    else:
+        raise AssertionError("a key reached a shared asset")
+    finally:
+        builder.scan_sources = source_check
+    assert not (Path(tmp) / "out").exists()
 
 # What builds: a chapter that shows Markdown fences keeps its later questions (no fence
 # handling over built HTML); an exercise whose key is its own minutes, 5, builds in a chapter

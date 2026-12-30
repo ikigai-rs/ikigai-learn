@@ -91,7 +91,8 @@ and this file will say what has not been tested.
   and mdBook failing.
 - **Chapter asset refusals** (`tools/chapter.py`) name the unit and ask the author to
   supply a list of paths, fix or remove a missing or out-of-bounds entry, name a file
-  mdBook copies, or rename a file that overwrites the chapter page or sidebar. Each
+  mdBook copies, or rename a file that overwrites the chapter page or sidebar. A remote
+  load in a shared asset prompts the author to use a relative path in the book. Each
   sentence is pinned in `tools/test_build_release.py`.
 - **`tools/install_mdbook.sh`** (run by `tools/install_lectern.sh` unless `MDBOOK` is set): two
   sentences, prefixed `install_mdbook:`. A platform it does not pin ("mdBook 0.5.4 is pinned here

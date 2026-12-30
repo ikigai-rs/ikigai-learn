@@ -567,7 +567,8 @@ def generated(unit_out, path, page):
     if path == unit_out / "unit.toml":
         return True
     if page is not None:
-        return path == unit_out / "page" / "toc.html" or path.name.startswith("favicon-")
+        return (path == unit_out / "page" / "toc.html"
+                or re.fullmatch(r"favicon-[0-9a-f]{8}\.(svg|png)", path.name) is not None)
     return False
 
 
@@ -671,18 +672,20 @@ def run(cmd, env, unit):
         )
 
 
-def check_self_contained(unit, unit_dir):
+def check_self_contained(unit, unit_dir, assets=()):
     """Refuse a built page that loads anything from another host."""
-    for page in sorted(unit_dir.rglob("*")):
-        if page.suffix not in (".html", ".htm", ".css", ".js", ".mjs", ".svg"):
+    for page in sorted(unit_dir.rglob("*")) + sorted(assets):
+        if not page.is_file() or page.suffix.lower() not in (".html", ".htm", ".css", ".js", ".mjs", ".svg"):
             continue
         found = REMOTE.search(page.read_text("utf-8", errors="replace"))
         if found:
             url = next(g for g in found.groups() if g)
+            remedy = ("remove that load or use a relative path to a file in the book."
+                      if assets else "remove that load from the deck, or build with a Lectern "
+                      "that copies it into the release.")
             raise Refusal(
                 f"The unit {unit!r} builds a page that loads {url} from another host, and a "
-                "release must be self-contained: remove that load from the deck, or build with "
-                "a Lectern that copies it into the release."
+                f"release must be self-contained: {remedy}"
             )
 
 
@@ -730,8 +733,7 @@ def build(course_dir, release, out_dir, pdf):
                     book_assets)
                 (unit_out / "unit.toml").write_text(
                     chapter.unit_toml(spec, theme, page, source), "utf-8")
-                check_self_contained(unit, unit_out)
-                check_self_contained(unit, book_assets)
+                check_self_contained(unit, unit_out, used[unit])
                 continue
             deck = scratch / "unit" / unit
             shutil.copytree(course_dir / spec["path"], deck)
