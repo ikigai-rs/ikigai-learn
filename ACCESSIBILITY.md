@@ -89,11 +89,16 @@ and this file will say what has not been tested.
   the floor). `tools/test_build_release.py` pins them word for word except three: the
   `additional-css` URL (the `additional-js` one is pinned), the anchor that cannot be a key,
   and mdBook failing.
-- **Chapter asset refusals** (`tools/chapter.py`) name the unit and ask the author to
-  supply a list of paths, fix or remove a missing or out-of-bounds entry, name a file
+- **Chapter asset refusals** (`tools/chapter.py`, `tools/chapter_assets.py`, `tools/build_release.py`)
+  name the unit and ask the author to supply a list of paths, fix or remove a missing or
+  out-of-bounds entry, name a file
   mdBook copies, or rename a file that overwrites the chapter page or sidebar. A remote
-  load in a shared asset prompts the author to use a relative path in the book. Each
-  sentence is pinned in `tools/test_build_release.py`.
+  load in a shared asset prompts the author to use a relative path in the book. A
+  conflict names the shared file and suggests enabling hashing or renaming files.
+  A link that leaves the course is named with instructions to move its target or remove
+  the link. An unsupported inline import or directory frame names the URL and page and
+  asks for a direct file link or a separate script. Each sentence is pinned in
+  `tools/test_build_release.py`.
 - **`tools/install_mdbook.sh`** (run by `tools/install_lectern.sh` unless `MDBOOK` is set): two
   sentences, prefixed `install_mdbook:`. A platform it does not pin ("mdBook 0.5.4 is pinned here
   for x86_64 Linux, ARM Linux and Apple silicon, not {os} {arch}: install mdBook 0.5.4 another
@@ -137,8 +142,8 @@ and this file will say what has not been tested.
   the author's.
 - **Shared chapter assets** (`tools/chapter_assets.py`) use relative URLs for the
   theme, fonts, images and sidebar scripts. The chapter retains its headings, alt text
-  and fragment links. Its no-script sidebar links back to that unit and uses the same
-  shared stylesheets.
+  and fragment links. Scripts resolve named assets against `path_to_root`. The scripted
+  sidebar uses a separate navigation root so both sidebar modes link back to the unit.
 - **mdBook's sidebar toggle and menu bar, repaired on every chapter page.** mdBook 0.5.4's toggle
   is a `<label>` with `aria-controls` (and `aria-expanded` once its script runs), which a label
   may not carry (axe: `aria-allowed-attr`, critical; WCAG 2.2 SC 4.1.2). It cannot take focus,
@@ -196,6 +201,9 @@ which no one has evaluated.
 | Chapter assets and refusals | Pass | `tools/test_build_release.py` checks the asset sentences, relative links after moving the release, the theme and the sidebar repair script. |
 | Rebuilt sample chapters in a browser | Pass | 2026-12-30, Playwright 1.66.1 and Chromium 161.0.8219.4 on both pages at 320 CSS px. No overflow, failed HTTP responses or off-site requests. Tab reached the toggle. Enter opened the sidebar and Space closed it, with `aria-expanded` following. With scripts disabled the sidebar linked to the current unit. |
 | Rebuilt sample chapters checked with axe-core | Pass | axe-core 4.14.1 in the same browser run passed 33 rules on retrieval and 42 on spacing, with zero violations and zero incomplete results on each. |
+| Sidebar navigation and named script loads | Pass | Playwright 1.66.1 with Chromium 156.0.8078.4 loaded the named module at both chapter depths and verified the active link and no-script link for each. Both sample pages fit 320 CSS pixels and responded to Tab, Enter and Space. |
+| Rebuilt sample at load and after completed sidebar transitions | Pass | axe-core 4.14.1, Chromium 156.0.8078.4, WCAG A and AA tags, 22 rules passed on retrieval and 27 on spacing, zero violations or incomplete results on both. |
+| Rapid sidebar toggle | Fail | With Enter followed immediately by Space, the same axe run found `aria-hidden-focus` on `#mdbook-sidebar` on both pages. Reproduced on the previous sample at `86ff8f0` too. Waiting 500 ms between keys avoided the failure. |
 | Unit forms (Lectern decks) checked in a browser and by an automated engine | Blocked | the sample's deck forms exist but have not been checked in a browser |
 | Unit forms read by a screen reader | Blocked | no screen-reader session has been run |
 

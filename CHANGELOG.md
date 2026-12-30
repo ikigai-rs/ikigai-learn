@@ -5,7 +5,11 @@
 - Chapter units from the same book now share one copy of their assets. Only files
   referenced by the retained pages or listed in a chapter unit's `assets` array ship
   from the book's source directory. Missing entries and source files that replace
-  generated pages stop the build. Serve the rebuilt sample with its `v1/assets/` folder.
+  generated pages stop the build. Serve the entire release folder. Scripts can use
+  `path_to_root` for shared files while sidebar links stay in the unit. The builder
+  follows CSS image sets, image preloads and SVG references. It refuses conflicting
+  shared files, links out of the course, local directory frames and literal relative
+  imports of existing files in inline modules. Deck-only courses omit the shared folder.
 
 - Fourth round of ledger #4466: a short key builds beside a picture, a font, an SVG or an
   ordinary `book.toml`; a deck's built check also reads its slides as rendered, so a key with
