@@ -30,6 +30,7 @@ book ships; see ACCESSIBILITY.md.
 """
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -38,6 +39,7 @@ import tomllib
 from html.parser import HTMLParser
 from importlib.resources import files
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 import chapter_assets
 
@@ -342,12 +344,40 @@ def stylesheets(page_path, text):
 
 # --- the book and the chapter -----------------------------------------------------------
 
-def summary_title(summary, chapter):
-    """The chapter's title as SUMMARY.md links it, or None when it does not."""
+def summary_chapters(summary):
+    """Keep the original book's chapter paths before reducing its sidebar to one entry."""
+    chapters = {}
     for title, target in re.findall(r"\[([^\]]*)\]\(\s*<?([^)>\s]+)>?\s*\)", summary):
-        if target.split("#")[0].removeprefix("./") == chapter:
-            return title
-    return None
+        chapters.setdefault(target.split("#")[0].removeprefix("./"), title)
+    return chapters
+
+
+def chapter_page(source):
+    path = Path(source)
+    return path.with_name("index.html") if path.stem.lower() == "readme" else path.with_suffix(".html")
+
+
+def chapter_links(chapters, page, published):
+    """Resolve reader navigation in book coordinates, independent of the shared asset root."""
+    pages = {}
+    for source in chapters:
+        if source.endswith(".md"):
+            target = chapter_page(source)
+            # In a book of one mdBook leaves other README links as README.html.
+            pages[Path(source).with_suffix(".html")] = pages[target] = target
+
+    def navigate(url):
+        link = urlsplit(url.strip())
+        path = unquote(link.path)
+        if link.scheme or link.netloc or not path or path.startswith("/"):
+            return url
+        relative = Path(posixpath.normpath(page.parent / path))
+        target = pages.get(relative)
+        if target is None or target == page or not published:
+            return url
+        return published.rstrip("/") + "/" + quote(target.as_posix()) + url.strip()[len(link.path):]
+
+    return navigate
 
 
 def is_url(value):
@@ -356,7 +386,7 @@ def is_url(value):
 
 def check_book(unit, spec, course_dir, where, read_toml):
     """Refuse, before anything builds, a chapter unit this builder cannot build as asked.
-    Returns (book directory, its config, the chapter's source directory, the title)."""
+    Returns (book directory, its config, the chapter's source directory, the chapter titles)."""
     book_dir = course_dir / where
     path = book_dir / "book.toml"
     if not path.is_file():
@@ -410,8 +440,8 @@ def check_book(unit, spec, course_dir, where, read_toml):
                 "the book's source directory: fix the path or remove it from assets."
             )
     summary = src / "SUMMARY.md"
-    title = summary_title(summary.read_text("utf-8"), chapter) if summary.is_file() else None
-    if title is None:
+    chapters = summary_chapters(summary.read_text("utf-8")) if summary.is_file() else {}
+    if chapter not in chapters:
         raise Refusal(
             f"The unit {unit!r} names the chapter {chapter!r}, which the book's SUMMARY.md "
             "does not link: set chapter to a path SUMMARY.md links."
@@ -421,7 +451,7 @@ def check_book(unit, spec, course_dir, where, read_toml):
             f"The unit {unit!r} names the chapter {chapter!r}, which is not a file in the "
             "book: set chapter to a path SUMMARY.md links."
         )
-    return book_dir, config, src, title
+    return book_dir, config, src, chapters
 
 
 # mdBook 0.5.4's link preprocessor (crates/mdbook-driver/src/builtin_preprocessors/links.rs):
@@ -630,10 +660,10 @@ def repair_page(text):
     return MENU_BAR.sub('<div id="mdbook-menu-bar" role="banner"', text, count=1)
 
 
-def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared):
+def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared, published):
     """Build one chapter unit into unit_out/page/ and write its sections. Return its relative
     page path, chapter source and the shared files this unit uses."""
-    book_dir, config, src, title = book
+    book_dir, config, src, chapters = book
     chapter = spec["chapter"]
     # The book is built where it sits in the course (tree/{its path}), so an include that
     # leaves the book for a file elsewhere in the course finds it: each such file is copied
@@ -647,6 +677,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(course_dir / rel, tree / rel)
     work_src = work / config.get("book", {}).get("src", "src")
+    title = chapters[chapter]
     # A book of one: SUMMARY.md names only the chapter, as a prefix chapter (unnumbered).
     (work_src / "SUMMARY.md").write_text(f"# Summary\n\n[{title}]({chapter})\n", "utf-8")
     (work / THEME_FILE).write_text(theme_css(theme), "utf-8")
@@ -677,8 +708,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
             f"mdBook reported an error on the unit {unit!r} ({error}): fix the book, then "
             "build again."
         )
-    stem = Path(chapter)
-    page_rel = (stem.parent / "index.html") if stem.stem.lower() == "readme" else stem.with_suffix(".html")
+    page_rel = chapter_page(chapter)
     # mdBook copies source files *over* generated pages. A stray HTML file must
     # never stand in for either document from which we discover dependencies.
     for generated in (page_rel, Path("toc.html")):
@@ -721,7 +751,8 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
             )
     try:
         used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
-                                      spec.get("assets", []), work_src)
+                                      spec.get("assets", []), work_src,
+                                      chapter_links(chapters, page_rel, published))
     except chapter_assets.AssetError as error:
         raise Refusal(f"The unit {unit!r} {error}") from error
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()

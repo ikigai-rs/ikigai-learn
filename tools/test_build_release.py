@@ -791,6 +791,34 @@ with tempfile.TemporaryDirectory() as tmp:
         assert f'href="{name}"' in (directory / "toc.html").read_text()
 
 
+# The same book address serves both depths. A shipped HTML attachment stays local.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    script_book(course)
+    src = course / "books/learning/src"
+    with (course / "course.toml").open("a") as manifest:
+        manifest.write('\n[book."books/learning"]\npublished = "https://books.example/read/v1"\n')
+    (src / "practice/notes.html").write_text("<p>Notes</p>")
+    (src / "practice/retrieval.md").write_text(
+        "# Practice\n\n[About](../README.md#about) and [notes](notes.html#tip).\n\n"
+        "[Elsewhere](https://elsewhere.example/page.html)\n")
+    (src / "README.md").write_text(
+        "# About\n\n[Practice](practice/retrieval.md#practice)\n\n"
+        '<a href="practice/retrieval.html?x=1&amp;y=2#practice">Again</a>\n')
+    builder.build(course, "v1", Path(tmp) / "out", False)
+    release = Path(tmp) / "out/v1"
+    nested = release / "unit/nested/page/practice/retrieval.html"
+    html = nested.read_text()
+    assert 'href="https://books.example/read/v1/index.html#about"' in html, html.split("<main>")[1][:400]
+    assert 'href="https://elsewhere.example/page.html"' in html
+    notes = re.search(r'href="([^"]+notes.html)#tip"', html)[1]
+    assert (nested.parent / notes).resolve() == (release / "assets/scripts/nested/practice/notes.html").resolve()
+    assert (nested.parent / notes).is_file()
+    root = (release / "unit/root/page/index.html").read_text()
+    for suffix in ("#practice", "?x=1&amp;y=2#practice"):
+        assert f'href="https://books.example/read/v1/practice/retrieval.html{suffix}"' in root
+
+
 # With hashing disabled the two chapters generate different sidebars called toc.js.
 def unhashed_book(course):
     shutil.rmtree(course)

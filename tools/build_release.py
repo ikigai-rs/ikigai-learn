@@ -248,7 +248,7 @@ def chapter_files(unit, spec, course_dir, book):
     the chapter, each file it includes at any depth, and everything in the book's directory,
     which the build copies whole. Check all potential assets before mdBook runs, even
     though only those used by the finished page or named in assets will ship."""
-    book_dir, config, src, title = book
+    book_dir, config, src, chapters = book
     chapter_path = Path(os.path.normpath((src / spec["chapter"]).absolute()))
     included = [path for _, _, path in chapter.includes(chapter_path)]
     markdown = [chapter_path] + [p for p in included if p.is_file()]
@@ -737,7 +737,7 @@ def build(course_dir, release, out_dir, pdf):
                 book_assets = shared.setdefault(books[unit][0].resolve(), assets / unit)
                 page, source, used[unit] = chapter.build_chapter(
                     unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit],
-                    book_assets)
+                    book_assets, manifest.get("book", {}).get(spec["path"], {}).get("published"))
                 (unit_out / "unit.toml").write_text(
                     chapter.unit_toml(spec, theme, page, source), "utf-8")
                 check_self_contained(unit, unit_out, used[unit])

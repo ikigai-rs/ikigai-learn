@@ -80,9 +80,11 @@ def srcset(value, relocate):
 class Page(HTMLParser):
     """Change only URL attributes, preserving comments, question lines and inline scripts."""
 
-    def __init__(self, relocate):
+    def __init__(self, relocate, navigate=None):
         super().__init__()
         self.relocate = relocate
+        self.navigate = navigate
+        self.in_main = False
         self.edits = []
         self.svg_depth = 0
         self.module = False
@@ -99,6 +101,8 @@ class Page(HTMLParser):
                 self.edits.append((start, start + len(data), new))
 
     def handle_endtag(self, tag):
+        if tag == "main":
+            self.in_main = False
         if tag == "svg" and self.svg_depth:
             self.svg_depth -= 1
         if tag == "script":
@@ -107,6 +111,8 @@ class Page(HTMLParser):
             self.style = False
 
     def handle_starttag(self, tag, attrs):
+        if tag == "main":
+            self.in_main = True
         self.style = tag == "style"
         if tag == "svg":
             self.svg_depth += 1
@@ -120,6 +126,11 @@ class Page(HTMLParser):
                 continue
             if ((name == "src" and tag in SOURCES) or (name in ("href", "xlink:href") and tag in LINKS)
                     or (tag, name) in (("object", "data"), ("video", "poster"))):
+                if self.in_main and self.navigate and tag in ("a", "area") and name in ("href", "xlink:href"):
+                    new = self.navigate(value)
+                    if new != value:
+                        changes[name] = new
+                        continue
                 new = self.relocate(value, frame=tag == "iframe")
             elif ((name == "srcset" and tag in ("img", "source"))
                   or (tag, name) == ("link", "imagesrcset")):
@@ -176,7 +187,7 @@ def page_roots(text, root, out):
     return text
 
 
-def publish(out, page, local, shared, named, src):
+def publish(out, page, local, shared, named, src, navigate):
     """Walk from the cut page and explicit script dependencies, never from a directory."""
     # toc.js computes links from the document, but the no-script iframe needs its own
     # unit-relative navigation. Keep both HTML documents local to the unit.
@@ -231,7 +242,7 @@ def publish(out, page, local, shared, named, src):
             text = document.read_text("utf-8")
             if document == page:
                 text = page_roots(text, relative(shared, destination.parent), out)
-            text = Page(relocate).render(text)
+            text = Page(relocate, navigate if document == page else None).render(text)
             destination.write_text(text, "utf-8")
             continue
 
