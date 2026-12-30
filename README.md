@@ -334,8 +334,14 @@ field     = "prompt:" text              ; required, once
   it). `<!--` and `@question` may sit on different lines, with only blank lines between
   them. The word after `@` ends at anything but a letter, a digit, `-` or `_`, so `@key:`,
   `@key=` and `@question:` are read as `@key` and `@question`. `@question` is written in
-  lowercase; `@Question` is refused, and `@keyboard` is no directive. A directive never
-  closed by the end of the file is refused, and so is one that starts inside another.
+  lowercase; `@Question` and `@questions` are refused, and `@keyboard` is no directive.
+  Extra dashes after `<!--` (`<!---`) and a quote's `>` are skipped, and the word is looked
+  for at the start of every line of a comment: `@key`, `@keys`, `@answer`, `@key-q1` and
+  `@key_q1` there are refused as a key in the source, and a `@question` after a note in its
+  comment is refused, since it must open its comment. A directive never
+  closed by the end of the file is refused, and so is one that starts inside another. A
+  continued line is refused as a key only when a key field's name stands alone before its
+  colon (`  answer: …`); `Answer in one sentence: yes or no.` is a prompt's words.
 - `id` is a key, unique in its unit and in its page: two units cut from one chapter never
   share an id, and the builder refuses a directive that falls in two units' ranges.
 - **An exercise states its own time**: `minutes=` is required on an exercise, and the card
@@ -393,7 +399,9 @@ refused by its line only, never its text.
   resolved path is compared with `sealed/` as a file (`os.path.samefile`), never as text, so
   `SEALED/` on a file system that ignores case is refused too.
 - A file in `sealed/keys/` that is not `{u}.toml` for a unit of the course (a misspelled
-  `retreival.toml` would otherwise be checked against nothing), and a key the match cannot
+  `retreival.toml` would otherwise be checked against nothing; a name that starts with a dot,
+  as `.gitkeep` or `.DS_Store`, is passed), a `.toml` file elsewhere under `sealed/`
+  (`sealed/retrieval.toml`, `sealed/key/retrieval.toml`), and a key the match cannot
   look for: a date or time, true or false, or an empty text, list or table.
 - Every directive the lift would refuse, in every Markdown file a unit reads (a deck's files,
   a chapter and the files it includes, at every depth), naming the source file and line; an id
@@ -408,7 +416,8 @@ refused by its line only, never its text.
   neither is copied into a release and the built check reads what they produce. So a key `5`
   builds beside an ordinary picture, and a key `html` beside `[output.html]`. The match collapses whitespace, unescapes HTML, reads curly quotes as
   plain ones and folds case, for text, numbers and each item of a list; it matches whole
-  words, and a number by its value (`3.50` and `3.5`, `1,500,000` and `1500000`, never `01`
+  words, in Unicode's NFKC form with every dash read as `-` (`3–5 days` is `3-5 days`), and
+  a number by its value, never as part of another (`5` is not in `0.5.4` or `1.5`) (`3.50` and `3.5`, `1,500,000` and `1500000`, never `01`
   and `1`). In Markdown, outside fences only, it strips emphasis and inline code markers
   (`zebra **crossing**`) and skips a directive's attributes, so a key `5` builds beside
   `minutes=5`; inside a fence it reads every word. A choice's key is an option id, which its directive

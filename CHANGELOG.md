@@ -2,6 +2,13 @@
 
 ## 0.2.2 (unreleased)
 
+- Fourth round of ledger #4466: a short key builds beside a picture, a font, an SVG or an
+  ordinary `book.toml`; a deck's built check also reads its slides as rendered, so a key with
+  a link, HTML or a quoted line break inside it is refused; both parsers find a directive
+  word on any line of its comment, after `<!---` or a quote's `>`, and refuse `@questions`
+  and `@answer`; a key file elsewhere under `sealed/` is refused and dot files in
+  `sealed/keys/` are passed; a numeric key never matches part of another number; the match
+  reads Unicode in NFKC form with dashes as `-`.
 - Add inline questions and exercises: one `@question` HTML-comment directive for decks and
   chapters, parsed with refusals naming the unit and line (never the line's text), lifted to
   `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` with provenance and a card whose
