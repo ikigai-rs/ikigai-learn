@@ -798,6 +798,10 @@ with tempfile.TemporaryDirectory() as tmp:
     src = course / "books/learning/src"
     with (course / "course.toml").open("a") as manifest:
         manifest.write('\n[book."books/learning"]\npublished = "https://books.example/read/v1"\n')
+    # Even a name that resembles a chapter can refer to a file mdBook copied.
+    with (src / "SUMMARY.md").open("a") as summary:
+        summary.write("- [Notes](practice/notes.md)\n")
+    (src / "practice/notes.md").write_text("# Other notes\n")
     (src / "practice/notes.html").write_text("<p>Notes</p>")
     (src / "practice/retrieval.md").write_text(
         "# Practice\n\n[About](../README.md#about) and [notes](notes.html#tip).\n\n"
@@ -810,7 +814,7 @@ with tempfile.TemporaryDirectory() as tmp:
     release = Path(tmp) / "out/v1"
     nested = release / "unit/nested/page/practice/retrieval.html"
     html = nested.read_text()
-    assert 'href="https://books.example/read/v1/index.html#about"' in html, html.split("<main>")[1][:400]
+    assert 'href="https://books.example/read/v1/index.html#about"' in html
     assert 'href="https://elsewhere.example/page.html"' in html
     assert html.count('aria-describedby="learn-leaves-course"') == 2
     assert html.count('<span hidden id="learn-leaves-course">Leaves this course.</span>') == 1
