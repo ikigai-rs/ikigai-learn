@@ -37,6 +37,25 @@ and this file will say what has not been tested.
 
 ### In scope
 
+- **Question refusals and cards** (`crates/ikigai-learn/src/question.rs`, `key.rs`,
+  `tools/directive.py`, and the builder's key and sealed-path refusals in
+  `tools/build_release.py`): one sentence each, naming the unit and the line (and, from the
+  builder, the source file), never the text of the line, since it could hold a key: an
+  attribute with no value or one a question does not have, an unknown kind, check or minutes,
+  and an id that is not a key are named by their line only. The builder adds sentences for a
+  file in `sealed/keys/` that names no unit (it names that file; a name that starts with a
+  dot is passed), for a key file elsewhere under `sealed/` (it names that file and says to
+  move it to `sealed/keys/UNIT.toml`), and for a key the match
+  cannot look for (it names the unit, the key file and the question id, never the answer). The
+  directive refusals, with the fourth round's two new sentences (`@questions`: "write the
+  directive as `@question`, singular"; a note before `@question` in its comment: "`@question`
+  must open its comment"), are pinned word for word in `docs/directive-vectors.json`, which the Rust
+  and Python parsers share; the builder's in `tools/test_build_release.py`. A card's text is
+  plain words in reading order (label with an exercise's minutes, the prediction before the
+  task, the prompt, options as `a. …`), pinned by `docs/card-vectors.json`, including text
+  outside ASCII; no meaning rests on layout or color. A card's text is plain text, and a
+  renderer must escape it. No renderer shows a card yet; the plugin items will, and no screen
+  reader has been run on one.
 - **The release refusals** (`crates/ikigai-learn/src/release.rs`): one sentence each, naming what
   was wrong and what to do, for a scope that is not one or is never released, an expiry that is
   not a UTC date-time or has passed, a release to the learner themselves, a caller who is not the

@@ -1,0 +1,6 @@
+kind = "mdbook-chapter"
+mdbook = "0.5.4"
+theme = "base"
+chapter = "practice/retrieval.md"
+page = "page/practice/retrieval.html"
+from = "spacing-it-out"

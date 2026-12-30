@@ -20,6 +20,8 @@ pub const NAMESPACE: &str = "urn:iki:learn:";
 
 pub mod class;
 pub mod course;
+pub mod key;
+pub mod question;
 pub mod release;
 pub mod teacher;
 

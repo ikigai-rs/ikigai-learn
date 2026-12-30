@@ -1,0 +1,5 @@
+# Sealed keys of the unit retrieval. The chapter teaches this answer in its own words, so
+# only its own directive is checked for it (taught = true).
+[question.first-habit]
+answer = "Reading a page twice"
+taught = true

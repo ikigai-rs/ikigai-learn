@@ -129,7 +129,6 @@ pub struct Slide {
 /// ```
 pub fn slides(assembled: &str) -> Vec<Slide> {
     let mut out = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
     let mut current: Option<(String, usize)> = None;
     let push = |current: &mut Option<(String, usize)>, out: &mut Vec<Slide>| {
         let (source, source_slide) = match current.take() {
@@ -142,16 +141,42 @@ pub fn slides(assembled: &str) -> Vec<Slide> {
             source_slide,
         });
     };
-    for line in assembled.split('\n') {
-        match fence {
+    for (line, part) in split_slides(assembled) {
+        match part {
+            Part::Break => push(&mut current, &mut out),
+            Part::Text if current.is_none() => current = from_comment(line),
+            _ => {}
+        }
+    }
+    push(&mut current, &mut out);
+    out
+}
+
+/// What one line of an assembled deck is to the slide split.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// A `---` line outside fenced code: the next slide starts after it.
+    Break,
+    /// A line outside fenced code.
+    Text,
+    /// A fence marker, or a line inside fenced code.
+    Code,
+}
+
+/// Each line of an assembled deck with what it is to the slide split: Lectern's own split,
+/// on lines that are exactly `---` once trimmed, outside fenced code.
+fn split_slides(assembled: &str) -> impl Iterator<Item = (&str, Part)> {
+    let mut fence: Option<(char, usize)> = None;
+    assembled.split('\n').map(move |line| {
+        let part = match fence {
             None => {
                 if let Some(marker) = fence_marker(line) {
                     fence = Some((marker.0, marker.1));
+                    Part::Code
                 } else if line.trim() == "---" {
-                    push(&mut current, &mut out);
-                    continue;
-                } else if current.is_none() {
-                    current = from_comment(line);
+                    Part::Break
+                } else {
+                    Part::Text
                 }
             }
             Some((ch, len)) => {
@@ -160,15 +185,24 @@ pub fn slides(assembled: &str) -> Vec<Slide> {
                         fence = None;
                     }
                 }
+                Part::Code
             }
-        }
-    }
-    push(&mut current, &mut out);
-    out
+        };
+        (line, part)
+    })
 }
 
-/// A fence marker: up to three spaces, then three or more backticks or tildes.
-fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
+/// The 1-based slide that 1-based `line` of `assembled.md` is on, split as [`slides`] splits.
+pub(crate) fn slide_of_line(assembled: &str, line: usize) -> usize {
+    1 + split_slides(assembled)
+        .take(line.saturating_sub(1))
+        .filter(|(_, p)| *p == Part::Break)
+        .count()
+}
+
+/// A fence marker: up to three spaces, then three or more backticks or tildes. A backtick
+/// run followed by text holding a backtick is inline code (CommonMark 4.5), never a fence.
+pub(crate) fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
     let indent = line.len() - line.trim_start_matches(' ').len();
     if indent > 3 {
         return None;
@@ -176,7 +210,11 @@ fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
     let rest = &line[indent..];
     let ch = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
     let run = rest.len() - rest.trim_start_matches(ch).len();
-    (run >= 3).then(|| (ch, run, &rest[run..]))
+    let after = &rest[run..];
+    if ch == '`' && after.contains('`') {
+        return None;
+    }
+    (run >= 3).then_some((ch, run, after))
 }
 
 /// `<!-- @from PATH slide=N -->`, as `lectern assemble` writes it.
@@ -295,6 +333,23 @@ pub fn space(store: &str) -> EndpointSpace {
             section,
         ),
     );
+    space = space.bind(
+        template(crate::question::QUESTION_TEMPLATE),
+        endpoint(
+            "learn-question",
+            "One question or exercise of a unit at a release",
+            "JSON: the question's kind, prompt and options (or an exercise's minutes, checks \
+                 and prediction), its card, and its provenance: the slide or section it sits \
+                 in. Never its key. NotFound for an id the unit does not declare.",
+            &[
+                ("u", "the unit's name"),
+                ("r", "the release: a git tag"),
+                ("q", "the question's id"),
+            ],
+            &store,
+            |inv, store| Box::pin(crate::question::question(inv, store)),
+        ),
+    );
     pair!(
         SLIDE_TEMPLATE,
         "urn:learn:slide:unit:{u}:release:{r}:number:{n}",
@@ -381,7 +436,7 @@ pub(crate) fn is_key(value: &str) -> bool {
 }
 
 /// A key bound from the request: a name that is also one path segment of the store.
-fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
+pub(crate) fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
     let value = inv
         .bindings
         .get(var)
@@ -401,7 +456,7 @@ fn key<'a>(inv: &'a Invocation<'_>, var: &str) -> Result<&'a str> {
 
 /// Read one file of a release through the kernel, narrowed to read under the store and
 /// nothing else.
-async fn read(inv: &Invocation<'_>, store: &str, path: &str) -> Result<String> {
+pub(crate) async fn read(inv: &Invocation<'_>, store: &str, path: &str) -> Result<String> {
     let iri = Iri::parse(format!("urn:file:{store}/{path}"))
         .map_err(|e| Error::Endpoint(format!("a release path is not an IRI: {e}")))?;
     let repr = inv
@@ -418,7 +473,7 @@ async fn read(inv: &Invocation<'_>, store: &str, path: &str) -> Result<String> {
         .map_err(|_| Error::Endpoint(format!("`{path}` in the release is not UTF-8")))
 }
 
-fn json_repr(value: serde_json::Value) -> Representation {
+pub(crate) fn json_repr(value: serde_json::Value) -> Representation {
     Representation::new(ReprType::new(JSON), value.to_string().into_bytes()).cacheable()
 }
 
@@ -444,13 +499,13 @@ struct Module {
 }
 
 #[derive(Deserialize)]
-struct UnitFile {
+pub(crate) struct UnitFile {
     kind: String,
     lectern: Option<String>,
     mdbook: Option<String>,
     theme: Option<String>,
-    chapter: Option<String>,
-    page: Option<String>,
+    pub(crate) chapter: Option<String>,
+    pub(crate) page: Option<String>,
     from: Option<String>,
     to: Option<String>,
 }
@@ -507,7 +562,7 @@ fn course<'a>(
     })
 }
 
-async fn unit_kind(
+pub(crate) async fn unit_kind(
     inv: &Invocation<'_>,
     store: &str,
     u: &str,
@@ -572,6 +627,14 @@ fn unit<'a>(
                 body["sections"] = json!(sections);
             }
         }
+        let page = file.page.as_deref().filter(|p| p.split('/').all(is_key));
+        let questions: Vec<_> =
+            crate::question::lift(inv, store, u, r, kind, page, file.chapter.as_deref())
+                .await?
+                .iter()
+                .map(|(q, _)| crate::question::question_iri(u, r, &q.id))
+                .collect();
+        body["questions"] = json!(questions);
         Ok(json_repr(body))
     })
 }

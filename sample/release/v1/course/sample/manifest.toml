@@ -28,12 +28,15 @@ path = "units/intro"
 kind = "lectern-deck"
 path = "units/recall"
 
-# One chapter of an mdBook book, whole, and a range of the same chapter: from the heading
-# anchored `from` up to, but not including, the heading anchored `to`.
+# Two ranges of one chapter of an mdBook book: each from the heading anchored `from` up to,
+# but not including, the heading anchored `to` (or the chapter's end). They do not overlap, so
+# a question in the chapter falls in one unit only.
 [unit.retrieval]
 kind = "mdbook-chapter"
 path = "books/learning"
 chapter = "practice/retrieval.md"
+from = "practice-that-sticks"
+to = "spacing-it-out"
 
 [unit.spacing]
 kind = "mdbook-chapter"

@@ -171,7 +171,8 @@ chapter_checks = [
     (no_book_toml, None,
      "build_release: The unit 'retrieval' has no book.toml in books/learning: set the unit's "
      "path in course.toml to the book's directory, the one that holds book.toml."),
-    (edit_manifest('chapter = "practice/retrieval.md"\n\n', 'chapter = "practice/missing.md"\n\n'),
+    (edit_manifest('chapter = "practice/retrieval.md"\nfrom = "practice-that-sticks"',
+                   'chapter = "practice/missing.md"\nfrom = "practice-that-sticks"'),
      None,
      "build_release: The unit 'retrieval' names the chapter 'practice/missing.md', which the "
      "book's SUMMARY.md does not link: set chapter to a path SUMMARY.md links."),
@@ -220,7 +221,7 @@ chapter_checks = [
     (edit_book("src/practice/retrieval.md", "## Spacing it out\n",
                "<details><summary>More</summary>\n\n## Spacing it out\n"),
      None,
-     "build_release: The unit 'spacing' has a range at the anchor 'spacing-it-out', a heading "
+     "build_release: The unit 'retrieval' has a range at the anchor 'spacing-it-out', a heading "
      "inside a <details> element of practice/retrieval.md, so the range would cut that "
      "element in half: set from and to to headings outside any element, or move the heading "
      "out of it."),
@@ -237,6 +238,289 @@ chapter_checks = [
      "3.08:1, needs 4.5:1: choose a theme whose pairs pass, or change the mapping in "
      "tools/lectern-mdbook-theme.toml."),
 ]
+
+
+def write_keys(unit, text):
+    def edit(course):
+        keys = course / "sealed" / "keys"
+        keys.mkdir(parents=True, exist_ok=True)
+        (keys / f"{unit}.toml").write_text(text)
+    return edit
+
+
+def both(*edits):
+    def edit(course):
+        for e in edits:
+            e(course)
+    return edit
+
+
+CHAPTER = "books/learning/src/practice/retrieval.md"
+SHORT = ("\n<!-- @question id=define-spacing kind=short\n"
+         "prompt: What is spaced practice? (Hint: practice spread over days.)\n-->\n")
+
+
+def insert_chapter(before, text):
+    """Insert text in the chapter before a heading line."""
+    return edit_book("src/practice/retrieval.md", before, text + before)
+
+
+def write(rel_path, text):
+    def edit(course):
+        path = course / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return edit
+
+
+def link(rel_path, target):
+    def edit(course):
+        path = course / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            path.unlink()
+        path.symlink_to(target)
+    return edit
+
+
+def slide_text(text, slide="units/intro/slides/01-welcome.md"):
+    def edit(course):
+        path = course / slide
+        path.write_text(path.read_text() + text)
+    return edit
+
+
+def unit_at_course_root(course):
+    # A unit whose path holds sealed/: the course directory itself.
+    shutil.copy(course / "units" / "intro" / "deck.toml", course / "deck.toml")
+    shutil.copytree(course / "units" / "intro" / "slides", course / "slides")
+    edit_manifest('path = "units/intro"', 'path = "."')(course)
+
+
+WELCOME_LINES = (SAMPLE / "units" / "intro" / "slides" / "01-welcome.md").read_text().count("\n")
+CHAPTER_LINE = (SAMPLE / CHAPTER).read_text().split("\n").index("## Spacing it out") + 1
+INTRO_KEYS = "sealed/keys/intro.toml"
+RETRIEVAL_KEYS = '[question.first-habit]\nanswer = "Reading a page twice"\ntaught = true\n'
+SEALED_IN = ("which is or leads to a file under the sealed path sealed/, and nothing there is "
+             "ever read into a unit: remove that include, link or file.")
+key_checks = [
+    # 1. Nothing under sealed/ is read into a unit: an include, a symlink in src/, a slide.
+    (insert_chapter("## Spacing it out\n", "{{#include ../../../../sealed/keys/spacing.toml}}\n\n"),
+     None,
+     "build_release: The unit 'retrieval' reads sealed/keys/spacing.toml, " + SEALED_IN),
+    (link("books/learning/src/practice/notes.txt", "../../../../sealed/keys/spacing.toml"), None,
+     "build_release: The unit 'retrieval' reads books/learning/src/practice/notes.txt, "
+     + SEALED_IN),
+    (link("units/intro/slides/01-welcome.md", "../../../sealed/keys/intro.toml"), None,
+     "build_release: The unit 'intro' reads units/intro/slides/01-welcome.md, " + SEALED_IN),
+    # Third round, 1: a link in the book outside src/ (an extra style sheet, a theme
+    # template), and a link in src/ to an ordinary directory that holds a link to a key.
+    (both(link("books/learning/extra.css", "../../sealed/keys/spacing.toml"),
+          lambda course: (course / "books" / "learning" / "book.toml").write_text(
+              (course / "books" / "learning" / "book.toml").read_text()
+              + '\n[output.html]\nadditional-css = ["extra.css"]\n')), None,
+     "build_release: The unit 'retrieval' reads books/learning/extra.css, " + SEALED_IN),
+    (link("books/learning/theme/head.hbs", "../../../sealed/keys/spacing.toml"), None,
+     "build_release: The unit 'retrieval' reads books/learning/theme/head.hbs, " + SEALED_IN),
+    (both(link("notes/key.txt", "../sealed/keys/spacing.toml"),
+          link("books/learning/src/practice/notes", "../../../../notes")), None,
+     "build_release: The unit 'retrieval' reads books/learning/src/practice/notes/key.txt, "
+     + SEALED_IN),
+    (both(link("notes/key.txt", "../sealed/keys/intro.toml"),
+          link("units/intro/slides/notes", "../../../notes")), None,
+     "build_release: The unit 'intro' reads units/intro/slides/notes/key.txt, " + SEALED_IN),
+    # A link loop is walked once and ends.
+    (both(link("units/intro/slides/loop", "."),
+          link("units/intro/slides/notes", "../../../sealed/keys")), None,
+     "build_release: The unit 'intro' reads units/intro/slides/notes, " + SEALED_IN),
+    (both(lambda course: shutil.copytree(course / "units" / "intro", course / "sealed" / "intro"),
+          edit_manifest('path = "units/intro"', 'path = "sealed/intro"')), None,
+     "build_release: The unit 'intro' has path 'sealed/intro', which holds or sits in the sealed "
+     "path sealed/, and a renderer would read its keys: move the unit so neither holds the "
+     "other."),
+    (unit_at_course_root, None,
+     "build_release: The unit 'intro' has path '.', which holds or sits in the sealed path "
+     "sealed/, and a renderer would read its keys: move the unit so neither holds the other."),
+    # 2. Every unit's keys are checked, the second unit cut from one page too.
+    (write("sealed/keys/spacing.toml",
+           '[question.plan-reviews]\nanswer = "Leave a gap between attempts"\n'), None,
+     f"build_release: The unit 'spacing' has the key of question 'plan-reviews' in its source "
+     f"{CHAPTER}, and a key's text never reaches a release: remove it there, or, when the unit "
+     "teaches that answer in its own words, set taught = true for the question in "
+     "sealed/keys/spacing.toml."),
+    # 3. The builder refuses what the parser refuses, with the source file and line.
+    (slide_text("\n<!-- @question id=q kind=short\nprompt: P\nanswer: made-up\n-->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 4}: the question `q` has the field `answer`, which puts its key in "
+     "the unit's source: remove it and put the key in the unit's file under the course's sealed "
+     "path."),
+    (slide_text("\n<!-- @Key q made-up -->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 2}: a `@key` directive puts an answer key in the unit's source, "
+     "which every renderer reads: remove it and put the key in the unit's file under the "
+     "course's sealed path."),
+    # Third round, 5: a key file that names no unit (a misspelled unit) is refused.
+    (write("sealed/keys/retreival.toml", '[question.first-habit]\nanswer = "made-up"\n'), None,
+     "build_release: The file sealed/keys/retreival.toml names no unit of the course, so its "
+     "keys would be checked against nothing: name it after its unit, as sealed/keys/UNIT.toml, "
+     "or remove it."),
+    # Third round, 6: an indented answer line after the prompt.
+    (slide_text("\n<!-- @question id=q kind=short\nprompt: P\n  answer: made-up\n-->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 4}: the question `q` has the field `answer` on an indented line, "
+     "which puts its key in the unit's source: remove it and put the key in the unit's file "
+     "under the course's sealed path."),
+    # Third round, 7: an additional-js outside src/, and a text file that is not UTF-8.
+    (both(write("books/learning/extra.js", "// made-up zebra answer\n"),
+          write("sealed/keys/retrieval.toml", RETRIEVAL_KEYS
+                + '[question.zeb]\nanswer = "made-up zebra answer"\n')), None,
+     "build_release: The unit 'retrieval' has the key of question 'zeb' in its source "
+     "books/learning/extra.js, and a key's text never reaches a release: remove it there, or, "
+     "when the unit teaches that answer in its own words, set taught = true for the question "
+     "in sealed/keys/retrieval.toml."),
+    (both(lambda course: (course / "books/learning/src/practice/notes.txt").write_bytes(
+              b"\xff\xfe made-up zebra answer\n"),
+          write("sealed/keys/retrieval.toml", RETRIEVAL_KEYS
+                + '[question.zeb]\nanswer = "made-up zebra answer"\n')), None,
+     "build_release: The unit 'retrieval' has the key of question 'zeb' in its source "
+     "books/learning/src/practice/notes.txt, and a key's text never reaches a release: remove "
+     "it there, or, when the unit teaches that answer in its own words, set taught = true for "
+     "the question in sealed/keys/retrieval.toml."),
+    # Third round, 8: emphasis in a deck; a key after `<!-- @question` inside a fence; an
+    # answer the match cannot check.
+    (both(slide_text("\nMeet at the zebra **crossing** at _noon_.\n"),
+          write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                '[question.zeb]\nanswer = "zebra crossing at noon"\n')), None,
+     "build_release: The unit 'intro' has the key of question 'zeb' in its source "
+     "units/intro/slides/01-welcome.md, and a key's text never reaches a release: remove it "
+     "there, or, when the unit teaches that answer in its own words, set taught = true for the "
+     "question in sealed/keys/intro.toml."),
+    (both(slide_text("\n```html\n<!-- @question made-up zebra\n```\n"),
+          write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                '[question.zeb]\nanswer = "made-up zebra"\n')), None,
+     "build_release: The unit 'intro' has the key of question 'zeb' in its source "
+     "units/intro/slides/01-welcome.md, and a key's text never reaches a release: remove it "
+     "there, or, when the unit teaches that answer in its own words, set taught = true for the "
+     "question in sealed/keys/intro.toml."),
+] + [
+    (write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n[question.when]\nanswer = ' + bad
+           + '\n'), None,
+     "build_release: The key file of the unit 'intro' (sealed/keys/intro.toml) gives "
+     "[question.when] an answer the builder cannot look for in the unit's text (a date or "
+     "time, true or false, or an empty text, list or table): write it as text or a number.")
+    for bad in ("2026-12-29", "true", '""', "[]")
+] + [
+    # Third round, 11: a slide that deck.toml names outside the deck's directory is read.
+    (both(write("units/shared/extra.md", "# Extra\n\nA made-up zebra answer.\n"),
+          lambda course: (course / "units/intro/deck.toml").write_text(
+              (course / "units/intro/deck.toml").read_text().replace(
+                  '"slides/02-plan.md"]', '"slides/02-plan.md", "../shared/extra.md"]')),
+          write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                '[question.zeb]\nanswer = "made-up zebra answer"\n')), None,
+     "build_release: The unit 'intro' has the key of question 'zeb' in its source "
+     "units/shared/extra.md, and a key's text never reaches a release: remove it there, or, "
+     "when the unit teaches that answer in its own words, set taught = true for the question "
+     "in sealed/keys/intro.toml."),
+    # Third round, 2: `<!--` and `@key` on different lines, `@keys`, `@question` on the next
+    # line with an answer field.
+    (slide_text("\n<!--\n@key why-test made-up\n-->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 2}: a `@key` directive puts an answer key in the unit's source, "
+     "which every renderer reads: remove it and put the key in the unit's file under the "
+     "course's sealed path."),
+    (slide_text("\n<!-- @keys: why-test made-up -->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 2}: a `@key` directive puts an answer key in the unit's source, "
+     "which every renderer reads: remove it and put the key in the unit's file under the "
+     "course's sealed path."),
+    (slide_text("\n<!--\n@question id=q kind=short\nprompt: P\nanswer: made-up\n-->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 5}: the question `q` has the field `answer`, which puts its key in "
+     "the unit's source: remove it and put the key in the unit's file under the course's sealed "
+     "path."),
+    (slide_text("\n<!-- @question id=why-test kind=short\nprompt: Again?\n-->\n",
+                "units/intro/slides/01-welcome.md"), None,
+     "build_release: The unit 'intro' has the question id 'why-test' twice, in "
+     f"units/intro/slides/01-welcome.md at line {WELCOME_LINES + 2} and in "
+     "units/intro/slides/02-plan.md at line 6: give each question in a unit its own id."),
+    # 11. A chapter's refusal names its source line.
+    (insert_chapter("## Spacing it out\n", "<!-- @question kind=short\nprompt: P\n-->\n\n"),
+     None,
+     f"build_release: The unit 'retrieval' has a malformed question in {CHAPTER} at line "
+     f"{CHAPTER_LINE}: the question has no id: add `id=` with a name of letters, digits, dots, "
+     "hyphens and underscores."),
+    # 4. Included files are scanned, at every depth.
+    (both(write("books/inner.md", "{{#include deeper.md}}\n"),
+          write("books/deeper.md", "<!-- @question id=deep kind=short\nprompt: P\n-->\n"
+                "Spoiler: a made-up zebra answer.\n"),
+          write("sealed/keys/retrieval.toml",
+                '[question.first-habit]\nanswer = "Reading a page twice"\ntaught = true\n'
+                '[question.deep]\nanswer = "made-up ZEBRA   answer"\n'),
+          insert_chapter("## Spacing it out\n", "{{#include ../../../inner.md}}\n\n")), None,
+     "build_release: The unit 'retrieval' has the key of question 'deep' in its source "
+     "books/deeper.md, and a key's text never reaches a release: remove it there, or, when the "
+     "unit teaches that answer in its own words, set taught = true for the question in "
+     "sealed/keys/retrieval.toml."),
+    (both(write("books/inner.md", "{{#include deeper.md}}\n"),
+          write("books/deeper.md", "<!-- @question id=deep kind=short\nprompt: P\n"),
+          insert_chapter("## Spacing it out\n", "{{#include ../../../inner.md}}\n\n")), None,
+     "build_release: The unit 'retrieval' has a malformed question in books/deeper.md at line 1: "
+     "the directive is never closed: end it with `-->` on a line of its own."),
+    # 5. HTML unescaped, case folded, whitespace collapsed, whole words; in a fence too (6).
+    (both(slide_text("\n```text\nThe Made-Up &amp;\n   Zebra\n```\n"),
+          write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                '[question.zeb]\nanswer = "made-up & zebra"\n'),
+          slide_text("\n<!-- @question id=zeb kind=short\nprompt: P\n-->\n",
+                     "units/intro/slides/02-plan.md")), None,
+     "build_release: The unit 'intro' has the key of question 'zeb' in its source "
+     "units/intro/slides/01-welcome.md, and a key's text never reaches a release: remove it "
+     "there, or, when the unit teaches that answer in its own words, set taught = true for the "
+     "question in sealed/keys/intro.toml."),
+    (both(slide_text("\n```inline``` code\n<!-- @key why-test b -->\n")), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 3}: a `@key` directive puts an answer key in the unit's source, "
+     "which every renderer reads: remove it and put the key in the unit's file under the "
+     "course's sealed path."),
+    # A taught key is checked in its own directive.
+    (write("sealed/keys/retrieval.toml",
+           '[question.first-habit]\nanswer = "first habit"\ntaught = true\n'), None,
+     "build_release: The unit 'retrieval' shows the key of question 'first-habit' in its own "
+     f"directive in {CHAPTER} at line 13, and a key never reaches a release: remove it from "
+     "the directive; it belongs only in sealed/keys/retrieval.toml."),
+    # 8. A malformed key file's refusal never shows its text.
+    (write(INTRO_KEYS, '[question.why-test]\nanswer = "made-up zebra\n'), None,
+     "build_release: The key file of the unit 'intro' (sealed/keys/intro.toml) is not valid "
+     "TOML at line 2: correct that line."),
+    # The directive that falls in two units is refused.
+    (edit_manifest('from = "practice-that-sticks"\nto = "spacing-it-out"\n', ""), None,
+     "build_release: The question 'plan-reviews' at line 40 of practice/retrieval.md falls in "
+     "both the unit 'retrieval' and the unit 'spacing', and two units of one page never share a "
+     "question: set their ranges (from, to) so they do not overlap."),
+    # Fourth round, 5 and 8: a key file outside sealed/keys/; a README in sealed/keys/.
+    (write("sealed/retrieval.toml", RETRIEVAL_KEYS), None,
+     "build_release: The file sealed/retrieval.toml is a key file outside sealed/keys/, where "
+     "no key is read, so its keys would be checked against nothing: move it to "
+     "sealed/keys/UNIT.toml, named after its unit."),
+    (write("sealed/key/retrieval.toml", RETRIEVAL_KEYS), None,
+     "build_release: The file sealed/key/retrieval.toml is a key file outside sealed/keys/, "
+     "where no key is read, so its keys would be checked against nothing: move it to "
+     "sealed/keys/UNIT.toml, named after its unit."),
+    (write("sealed/keys/README.md", "Keys live here.\n"), None,
+     "build_release: The file sealed/keys/README.md names no unit of the course, so its keys "
+     "would be checked against nothing: name it after its unit, as sealed/keys/UNIT.toml, or "
+     "remove it."),
+    # 12. A key for an undeclared question; a self check with no key.
+    (write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n[question.ghost]\nanswer = "made-up"\n'),
+     None,
+     "build_release: The unit 'intro' has a key for the question 'ghost', which the unit does "
+     "not declare: remove [question.ghost] from sealed/keys/intro.toml, or declare the "
+     "question."),
+    (lambda course: (course / "sealed" / "keys" / "spacing.toml").unlink(), None,
+     "build_release: The exercise 'plan-reviews' of the unit 'spacing' has check=self, which "
+     "needs a key the learner compares with after handing in: add [question.plan-reviews] with "
+     "an answer to sealed/keys/spacing.toml."),
+]
+chapter_checks += key_checks
 
 
 def builder_is_url(value):
@@ -340,7 +624,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (course / "notes").mkdir()
     (course / "notes" / "outside.md").write_text("Text from beside the book.\n\n{{#include deeper.txt}}\n")
     (course / "notes" / "deeper.txt").write_text("Text one include deeper.\n")
-    append_chapter("\n{{#include ../../../../notes/outside.md}}\n")(course)
+    edit_book("src/practice/retrieval.md", "## Spacing it out\n",
+              "{{#include ../../../../notes/outside.md}}\n\n## Spacing it out\n")(course)
     run = subprocess.run([sys.executable, str(HERE / "build_release.py"), str(course), "v1",
                           str(Path(tmp) / "out")], capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
@@ -381,6 +666,284 @@ with tempfile.TemporaryDirectory() as tmp:
         "silicon, not Darwin x86_64: install mdBook 0.5.4 another way and set MDBOOK to its "
         "path."), run.stderr
     assert not (Path(tmp) / "bin").exists()
+
+# The builder's parser (tools/directive.py) and the lift's (question.rs) share one file of
+# vectors, so they refuse the same directives word for word and cannot drift.
+import directive  # noqa: E402
+import json  # noqa: E402
+
+vectors = json.loads((HERE.parent / "docs" / "directive-vectors.json").read_text())
+for case in vectors["refused"]:
+    try:
+        directive.parse("intro", case["text"])
+    except directive.DirectiveError as e:
+        assert str(e) == case["refusal"], f"\n got: {e}\nwant: {case['refusal']}"
+    else:
+        raise AssertionError(f"not refused: {case['name']}")
+for case in vectors["accepted"]:
+    assert [q["id"] for q in directive.parse("intro", case["text"])] == case["ids"], case["name"]
+for case in json.loads((HERE.parent / "docs" / "card-vectors.json").read_text()):
+    if "refusal" in case:
+        try:
+            directive.parse("u", case["directive"])
+        except directive.DirectiveError as e:
+            assert str(e) == case["refusal"], (case["name"], str(e))
+        else:
+            raise AssertionError(f"not refused: {case['name']}")
+        continue
+    got = directive.parse("u", case["directive"])
+    want = case["card"]
+    if want is None:
+        assert got == [], case["name"]
+        continue
+    q = got[0]
+    assert (q["kind"], q["prompt"], q["options"], q["minutes"], q["predict"]) == (
+        want["kind"], want["prompt"], want["options"], want["minutes"], want["predict"]), case["name"]
+
+# The match: whitespace collapsed, HTML unescaped, case folded, whole words, for text, numbers
+# and lists; a directive's attributes skipped.
+assert directive.holds("The  Made-up\n&amp; ZEBRA answer", "made-up & zebra")
+assert not directive.holds("a start", "art"), "whole words only"
+assert directive.holds("Wait 42 days", 42) and directive.holds("pi is 2.5", 2.5)
+assert directive.holds("one, made-up two", ["absent", "made-up two"])
+assert not directive.holds("<!-- @question id=e kind=exercise minutes=5 check=self\nprompt: P\n-->", 5)
+assert directive.holds("<!-- @question id=e kind=exercise minutes=5\nprompt: Do it in 5\n-->", 5)
+# Third round, 11: the built check reads a page's comments, alt and title, never its scripts.
+assert directive.holds(directive.readable("<p>x</p><!-- made-up zebra -->"), "made-up zebra")
+assert directive.holds(directive.readable('<img src="a.png" alt="made-up zebra">'), "made-up zebra")
+assert directive.holds(directive.readable('<a href="#" title="made-up zebra">x</a>'), "made-up zebra")
+assert not directive.holds(directive.readable("<script>made-up zebra</script>"), "made-up zebra")
+# Third round, 8: emphasis outside fences, a key after `<!-- @question` inside a fence, a
+# curly apostrophe, a number however it is written.
+assert directive.holds("Meet at the zebra **crossing** at _noon_.", "zebra crossing at noon",
+                       markdown=True)
+assert directive.holds("```\n<!-- @question made-up zebra\n```", "made-up zebra", markdown=True)
+assert not directive.holds("<!-- @question made-up zebra\nprompt: P\n-->", "made-up zebra",
+                           markdown=True)
+assert directive.holds("Don\u2019t panic", "don't panic")
+assert directive.holds("It costs 3.50 today", 3.5) and directive.holds("It costs 3.50", "3.50")
+assert directive.holds("It costs 3.5", "3.50")
+assert directive.holds("About 1,500,000 people", 1500000)
+assert directive.holds("About 1500000 people", "1,500,000")
+assert not directive.holds("slides/01-welcome.md", 1)
+assert not directive.holds("version 3.501", 3.5) and not directive.holds("a 15 b", "1,500")
+# Fourth round, 7: a numeric key is never part of another number. 9: Unicode forms.
+assert not directive.holds("version 0.5.4, about 1.5 hours", 5)
+assert directive.holds("Wait 5 days.", 5) and directive.holds("Wait 5.", "5")
+assert directive.holds("A caf\u00e9 au lait", "cafe\u0301 au lait")
+assert directive.holds("A cafe\u0301 au lait", "caf\u00e9 au lait")
+assert directive.holds("Rest 3\u20135 days", "3-5 days")
+assert directive.holds("Rest 3-5 days", "3\u20145 days")
+# A choice's key is an option id, which every reader sees: it is never matched.
+choice = directive.parse("u", "<!-- @question id=c kind=choice\nprompt: P\noption a: A\noption b: B\n-->")
+builder.scan("u", {"c": ("b", False)}, [("f.md", choice[0])], [("f.md", "option b: B")])
+try:
+    builder.scan("u", {"c": ("zebra", False)}, [("f.md", choice[0])], [("f.md", "a zebra")])
+except builder.Refusal:
+    pass
+else:
+    raise AssertionError("a choice key that is no option id is text, and is matched")
+
+# The BUILT release's check stands alone: with the source check turned off, a key in a source
+# is still refused, from the built files; and a key in the copied manifest is refused too.
+for name, edit, where in [
+    ("source", both(slide_text("\nA made-up zebra answer.\n"),
+                    write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                          '[question.zeb]\nanswer = "made-up zebra answer"\n'),
+                    slide_text("\n<!-- @question id=zeb kind=short\nprompt: P\n-->\n",
+                               "units/intro/slides/02-plan.md")),
+     "unit/intro/assembled.md"),
+    ("manifest", both(edit_manifest('title = "Learning to learn: a sample course"',
+                                    'title = "Learning to learn: a made-up zebra answer"'),
+                      write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                            '[question.zeb]\nanswer = "made-up zebra answer"\n'),
+                      slide_text("\n<!-- @question id=zeb kind=short\nprompt: P\n-->\n",
+                                 "units/intro/slides/02-plan.md")),
+     "course/sample/manifest.toml"),
+]:
+    with tempfile.TemporaryDirectory() as tmp:
+        course = Path(tmp) / "course"
+        shutil.copytree(SAMPLE, course)
+        edit(course)
+        source_check = builder.scan_sources
+        builder.scan_sources = lambda *args: None
+        try:
+            builder.build(course, "v1", Path(tmp) / "out", False)
+        except builder.Refusal as e:
+            got = str(e)
+        else:
+            got = None
+        finally:
+            builder.scan_sources = source_check
+        assert got == (
+            f"The unit 'intro' has the key of question 'zeb' in its built page {where}, and a "
+            "key's text never reaches a release: remove it there, or, when the unit teaches "
+            "that answer in its own words, set taught = true for the question in "
+            "sealed/keys/intro.toml."), (name, got)
+        assert not (Path(tmp) / "out").exists()
+
+# What builds: a chapter that shows Markdown fences keeps its later questions (no fence
+# handling over built HTML); an exercise whose key is its own minutes, 5, builds in a chapter
+# (attributes are skipped, and so are unit.toml, toc.html and the favicon, which the builder
+# and mdBook write); a key 1 builds in a deck (the @from comments are skipped); a choice key
+# that is an option id builds.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    insert_chapter("## Spacing it out\n",
+                   "~~~~markdown\nAn example:\n```\nnot a fence in the page\n~~~~\n\n"
+                   "<!-- @question id=after-fence kind=exercise minutes=5\n"
+                   "prompt: Spread three reviews over a week.\n-->\n\n")(course)
+    write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n')(course)
+    write("sealed/keys/retrieval.toml",
+          '[question.first-habit]\nanswer = "Reading a page twice"\ntaught = true\n'
+          '[question.after-fence]\nanswer = 5\n')(course)
+    # Third round, 3: keys that match text the builder generates, never the author: `1` in a
+    # deck (`slide=1` in assembled.md's @from comments).
+    write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n[question.count]\nanswer = 1\n')(course)
+    slide_text("\n<!-- @question id=count kind=short\nprompt: How many slides?\n-->\n",
+               "units/intro/slides/02-plan.md")(course)
+    run = subprocess.run([sys.executable, str(HERE / "build_release.py"), str(course), "v1",
+                          str(Path(tmp) / "out")], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    unit_out = Path(tmp) / "out" / "v1" / "unit" / "retrieval"
+    ids = [q["id"] for q in builder.built_questions("retrieval", unit_out,
+                                                     {"kind": "mdbook-chapter"})]
+    assert ids == ["first-habit", "after-fence"], ids
+    assert not list((Path(tmp) / "out").rglob("*.toml.keys")), "no key file in the release"
+    assert not list((Path(tmp) / "out").rglob("sealed")), "nothing sealed in the release"
+
+# Nothing under sealed/ is read on a file system that ignores case either (a Mac): the
+# sealed check compares each parent as a file, never as text. Here os.path.samefile is made
+# to ignore case, as it does on such a file system.
+with tempfile.TemporaryDirectory() as tmp:
+    # Resolved: on a Mac the temporary directory is a link (/var to /private/var), and the
+    # fake samefile below compares text.
+    course = Path(tmp).resolve() / "course"
+    shutil.copytree(SAMPLE, course)
+    real_samefile = os.path.samefile
+    os.path.samefile = lambda a, b: str(Path(a)).casefold() == str(Path(b)).casefold()
+    try:
+        for read in ("units/intro/slides/../../../SEALED/keys/intro.toml",
+                     "books/learning/src/../../../Sealed/keys/spacing.toml"):
+            try:
+                builder.check_not_sealed("intro", {"path": "units/intro"}, [course / read], course)
+            except builder.Refusal as e:
+                assert "which is or leads to a file under the sealed path sealed/" in str(e), e
+            else:
+                raise AssertionError(f"not refused: {read}")
+        builder.check_not_sealed("intro", {"path": "units/intro"},
+                                 [course / "units/intro/slides/01-welcome.md"], course)
+    finally:
+        os.path.samefile = real_samefile
+
+# Fourth round, 1 and 10: an ordinary book or deck builds beside a short key. A picture or a
+# font (a NUL byte in its first 8 KB) is never matched; an SVG source is matched as a reader
+# meets it, never its coordinates; book.toml and deck.toml are never matched as sources; a
+# chapter's page is read only in its title and <main>; toc.html and the favicon are not read.
+PNG = (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + b" 0 5 10 24 42 AI html light " * 700)
+SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 5">'
+       '<path d="M 0 5 L 5 24 L 42 10"/></svg>\n')
+
+
+def write_bytes(rel_path, data):
+    def edit(course):
+        path = course / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return edit
+
+
+def deck_key(answer):
+    return both(write(INTRO_KEYS, f'[question.why-test]\nanswer = "b"\n[question.count]\n'
+                                  f'answer = {answer}\n'),
+                slide_text("\n<!-- @question id=count kind=short\nprompt: How many?\n-->\n",
+                           "units/intro/slides/02-plan.md"))
+
+
+def chapter_key(answer):
+    return both(write("sealed/keys/retrieval.toml",
+                      RETRIEVAL_KEYS + f"[question.ex]\nanswer = {answer}\n"),
+                insert_chapter("## Spacing it out\n",
+                               "<!-- @question id=ex kind=exercise minutes=3\n"
+                               "prompt: Spread three reviews over a week.\n-->\n\n"))
+
+
+def book_toml(extra):
+    def edit(course):
+        path = course / "books" / "learning" / "book.toml"
+        path.write_text(path.read_text() + extra)
+    return edit
+
+
+HTML_OUT = '\n[output.html]\ndefault-theme = "light"\n'
+for name, edit in [
+    ("deck, 5, png", both(deck_key(5), write_bytes("units/intro/img/photo.png", PNG))),
+    ("deck, AI, png", both(deck_key('"AI"'), write_bytes("units/intro/img/photo.png", PNG))),
+    ("deck, 5, svg", both(deck_key(5), write("units/intro/img/plot.svg", SVG))),
+    ("deck, 24, svg", both(deck_key(24), write("units/intro/img/plot.svg", SVG))),
+    ("chapter, 5, png", both(chapter_key(5),
+                             write_bytes("books/learning/src/practice/photo.png", PNG))),
+    ("chapter, 5, font", both(chapter_key(5),
+                              write_bytes("books/learning/src/fonts/a.woff2", b"wOF2\0" + PNG))),
+    ("chapter, 5, svg", both(chapter_key(5), write("books/learning/src/practice/plot.svg", SVG))),
+    ("chapter, 10, the sample's curve.svg", chapter_key(10)),
+    ("chapter, html, [output.html]", both(chapter_key('"html"'), book_toml(HTML_OUT))),
+    ("chapter, light, outside <main>", both(chapter_key('"light"'), book_toml(HTML_OUT))),
+    ("chapter, navy, the theme menu", chapter_key('"navy"')),
+    ("chapter, toc.html", chapter_key('"sidebar iframe"')),
+    ("chapter, favicon", chapter_key('"original image"')),
+    # Fourth round, 8: a name that starts with a dot in sealed/keys/ is no key file.
+    ("dot files in sealed/keys/", both(write("sealed/keys/.gitkeep", ""),
+                                       write_bytes("sealed/keys/.DS_Store", b"\0\0\0\1Bud1"))),
+]:
+    with tempfile.TemporaryDirectory() as tmp:
+        course = Path(tmp) / "course"
+        shutil.copytree(SAMPLE, course)
+        edit(course)
+        run = subprocess.run([sys.executable, str(HERE / "build_release.py"), str(course), "v1",
+                              str(Path(tmp) / "out")], capture_output=True, text=True)
+        assert run.returncode == 0, (name, run.stderr)
+
+# Fourth round, 2: a deck's key with markup or a quoted line break inside it is refused from
+# the built deck as its slides show it (Lectern hides the slides' text in a script).
+for name, text in [
+    ("inline link", "zebra [crossing](http://x.y/) at noon"),
+    ("reference link", "zebra [crossing][x] at noon\n\n[x]: http://x.y/"),
+    ("quote", "> zebra crossing\n> at noon"),
+    ("inline HTML", "zebra <b>crossing</b> at noon"),
+    ("a line break tag", "zebra<br>crossing at noon"),
+]:
+    edit = both(deck_key('"zebra crossing at noon"'), slide_text(f"\n{text}\n"))
+    with tempfile.TemporaryDirectory() as tmp:
+        course = Path(tmp) / "course"
+        shutil.copytree(SAMPLE, course)
+        edit(course)
+        try:
+            builder.build(course, "v1", Path(tmp) / "out", False)
+        except builder.Refusal as e:
+            got = str(e)
+        else:
+            got = None
+        assert got == (
+            "The unit 'intro' has the key of question 'count' in its built page "
+            "unit/intro/assembled.md (as its slides show it), and a key's text never reaches a "
+            "release: remove it there, or, when the unit teaches that answer in its own words, "
+            "set taught = true for the question in sealed/keys/intro.toml."), (name, got)
+        assert not (Path(tmp) / "out").exists()
+
+# Fourth round, 4: the builder refuses the directive mistakes the shared vectors pin, in a
+# deck and in a chapter, naming the source file and line.
+for edit, where in [
+    (slide_text("\n<!--- @key why-test: b\n-->\n"), "units/intro/slides/01-welcome.md"),
+    (slide_text("\n<!-- a note\n@key why-test: b\n-->\n"), "units/intro/slides/01-welcome.md"),
+    (slide_text("\n> <!--\n> @key why-test: b\n> -->\n"), "units/intro/slides/01-welcome.md"),
+    (insert_chapter("## Spacing it out\n", "<!-- @questions id=x kind=short\nprompt: P\n-->\n\n"),
+     CHAPTER),
+    (insert_chapter("## Spacing it out\n", "<!-- @answer x: made-up -->\n\n"), CHAPTER),
+]:
+    got = refusal(edit)
+    assert where in got and "line" in got, got
 
 # The contrast arithmetic, against values WCAG's own examples give.
 assert round(chapter.ratio(chapter.parse_color("#000"), chapter.parse_color("#fff")), 2) == 21.0

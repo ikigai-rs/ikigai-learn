@@ -11,6 +11,12 @@ Note: Speaker notes become prose in the transcript.
 - Read a short unit
 - Answer a question about it
 
+<!-- @question id=why-test kind=choice
+prompt: Which helps you remember more a week later?
+option a: Rereading the unit
+option b: Testing yourself on it
+-->
+
 ---
 <!-- @from slides/02-plan.md slide=2 -->
 

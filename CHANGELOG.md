@@ -2,6 +2,26 @@
 
 ## 0.2.2 (unreleased)
 
+- Fourth round of ledger #4466: a short key builds beside a picture, a font, an SVG or an
+  ordinary `book.toml`; a deck's built check also reads its slides as rendered, so a key with
+  a link, HTML or a quoted line break inside it is refused; both parsers find a directive
+  word on any line of its comment, after `<!---` or a quote's `>`, and refuse `@questions`
+  and `@answer`; a key file elsewhere under `sealed/` is refused and dot files in
+  `sealed/keys/` are passed; a numeric key never matches part of another number; the match
+  reads Unicode in NFKC form with dashes as `-`.
+- Add inline questions and exercises: one `@question` HTML-comment directive for decks and
+  chapters, parsed with refusals naming the unit and line (never the line's text), lifted to
+  `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` with provenance and a card whose
+  text is plain and which a renderer escapes; sealed keys at `sealed/keys/{u}.toml`, served
+  only under `urn:cap:learn:key:read:course:id:{c}`, never cached. The release builder runs
+  the same parser over every source a unit reads (shared vectors in
+  `docs/directive-vectors.json`), refuses anything under `sealed/` read into a unit, and
+  refuses a key's text in a unit's source or in the built release. A unit's JSON gains a
+  `questions` list. A fence marker followed by a backtick on its line is inline code, not a
+  fence, for the slide split too. The sealed check walks a book's whole directory and linked
+  directories and compares paths as files; the key match reads every published file,
+  Markdown emphasis, curly quotes and numbers by value, and skips text the renderers write. The sample's `retrieval` unit is now a range that does not
+  overlap `spacing`, and the sample declares questions with made-up keys.
 - Add class offerings with per-class permissions, persistent pages, course and teacher
   listings, and a clock-aware catalog. Hosts opt in with the class space and its storage
   grants. Existing course, release, and teacher files do not change.

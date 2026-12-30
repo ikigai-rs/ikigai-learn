@@ -120,12 +120,13 @@ fn the_walk_reaches_every_resource_this_crate_binds() {
 
 /// The course doors: a host-named space (it reads the store it was handed), walked over the
 /// committed sample release under exactly the published reader grant.
-const COURSE: [&str; 5] = [
+const COURSE: [&str; 6] = [
     "learn-course",
     "learn-unit",
     "learn-form",
     "learn-slide",
     "learn-section",
+    "learn-question",
 ];
 
 fn course_walk() -> ikigai_conformance::Report {
@@ -173,6 +174,13 @@ fn course_walk() -> ikigai_conformance::Report {
                 .binding("a", "a-worked-example"),
         )
         .fixture(
+            Fixture::new("learn-question", Verb::Source)
+                .capability(reader.clone())
+                .binding("u", "intro")
+                .binding("r", "v1")
+                .binding("q", "why-test"),
+        )
+        .fixture(
             Fixture::new("learn-slide", Verb::Source)
                 .capability(reader)
                 .binding("u", "recall")
@@ -197,4 +205,50 @@ fn the_course_walk_reaches_every_course_door() {
     let mut expected = COURSE.to_vec();
     expected.sort_unstable();
     assert_eq!(walked, expected);
+}
+
+/// The key door: host-named (it reads the sealed store it was handed), walked under exactly a
+/// key holder's published grant, over the test fixture's made-up keys. A key is never
+/// cacheable, so it is declared live.
+fn key_walk() -> ikigai_conformance::Report {
+    use ikigai_core::{Capability, Fallback, Kernel};
+    use ikigai_learn::key;
+    use std::sync::Arc;
+
+    let fixture =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/question");
+    let door = Arc::new(key::space("sealed"));
+    let files = Arc::new(ikigai_fs::cacheable_space(fixture));
+    let whole = Arc::new(Fallback::new(vec![door.clone(), files]));
+    let kernel = Kernel::with_meta_renderer(whole.clone(), Arc::new(ikigai_vocab::TurtleRenderer));
+    let holder = Capability::root().attenuate(key::holder_grant("sealed", "sample"));
+    Suite::new()
+        .host_named_space("key::space(sealed)", door)
+        .body_space(whole)
+        .own("learn-key")
+        .live("learn-key")
+        .opt_out_check(
+            "learn-key",
+            Check::Bodies,
+            "a key is never cached, so independent calls cannot agree by bytes; \
+             tests/question.rs pins its body under the holder's grant",
+        )
+        .fixture(
+            Fixture::new("learn-key", Verb::Source)
+                .capability(holder)
+                .binding("c", "sample")
+                .binding("r", "v1")
+                .binding("u", "deck")
+                .binding("q", "why-test"),
+        )
+        .run_blocking(&kernel)
+}
+
+#[test]
+fn the_key_door_conforms() {
+    let report = key_walk();
+    println!("{report}");
+    report.assert_clean_with(&Expected::new().nothing_unprobed());
+    let walked: Vec<&str> = report.walked.iter().map(String::as_str).collect();
+    assert_eq!(walked, ["learn-key"]);
 }

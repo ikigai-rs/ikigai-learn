@@ -247,8 +247,9 @@ fn canonical_templates_key_form_and_unit_partitions() {
     );
 }
 
-/// The sample course's two chapter units: `retrieval` is the whole chapter, `spacing` the
-/// range from `spacing-it-out` up to, not including, `what-to-try-next`.
+/// The sample course's two chapter units, two ranges of one chapter that do not overlap (so a
+/// question falls in one only): `retrieval` from `practice-that-sticks` up to, not including,
+/// `spacing-it-out`, and `spacing` from there up to, not including, `what-to-try-next`.
 #[test]
 fn a_chapter_unit_names_its_sections_whole_and_as_a_range() {
     let k = kernel();
@@ -268,7 +269,10 @@ fn a_chapter_unit_names_its_sections_whole_and_as_a_range() {
     assert_eq!(whole["mdbook"], "0.5.4");
     assert_eq!(whole["theme"], "base");
     assert_eq!(whole["chapter"], "books/learning/src/practice/retrieval.md");
-    assert!(whole["range"].is_null());
+    assert_eq!(
+        whole["range"],
+        serde_json::json!({"from": "practice-that-sticks", "to": "spacing-it-out"})
+    );
     assert!(
         whole.get("slides").is_none(),
         "a chapter has sections, not slides"
@@ -283,13 +287,7 @@ fn a_chapter_unit_names_its_sections_whole_and_as_a_range() {
     };
     assert_eq!(
         anchors(&whole),
-        [
-            "practice-that-sticks",
-            "retrieval-practice",
-            "spacing-it-out",
-            "a-worked-example",
-            "what-to-try-next"
-        ]
+        ["practice-that-sticks", "retrieval-practice"]
     );
     assert_eq!(
         whole["forms"],
@@ -326,7 +324,8 @@ fn a_chapter_unit_names_its_sections_whole_and_as_a_range() {
         &reader(),
     )
     .unwrap();
-    assert!(whole_page.contains("id=\"what-to-try-next\""));
+    assert!(whole_page.contains("id=\"retrieval-practice\""));
+    assert!(!whole_page.contains("id=\"spacing-it-out\""));
     // One theme for both kinds: the course theme, as the last stylesheet, loaded locally.
     for html in [&page, &whole_page] {
         let theme = html
@@ -389,7 +388,7 @@ fn each_section_names_its_source_and_heading() {
         Err(Error::InvalidArgument { .. })
     ));
     // The capability rules are the slides': the published grant, and nothing less.
-    let iri = "urn:iki:learn:section:unit:name:retrieval:release:id:v1:anchor:name:spacing-it-out";
+    let iri = "urn:iki:learn:section:unit:name:spacing:release:id:v1:anchor:name:spacing-it-out";
     let course_only = Capability::root().attenuate([CAP_COURSE_READ]);
     assert!(matches!(get(&k, iri, &course_only), Err(Error::Denied(_))));
     get(&k, iri, &reader()).unwrap();
