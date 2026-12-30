@@ -225,8 +225,10 @@ def parse_one(unit, line, head, fields):
             continue
         if text[0].isspace():
             more = text.strip()
+            # Only a field's name alone before the colon: `Answer in one sentence: yes or
+            # no.` and `key idea: a or b?` are a prompt's words.
             first = more.split(":", 1)[0].split()
-            if ":" in more and first and first[0].lower() in KEY_FIELDS:
+            if ":" in more and len(first) == 1 and first[0].lower() in KEY_FIELDS:
                 refuse(n, f"the question `{qid}` has the field `{first[0].lower()}` on an "
                           "indented line, which puts its key in the unit's source: remove it "
                           "and put the key in the unit's file under the course's sealed path.")

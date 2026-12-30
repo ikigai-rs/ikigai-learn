@@ -272,6 +272,13 @@
    "ids": [
     "q"
    ]
+  },
+  {
+   "name": "a continued prompt line whose words before a colon are no field alone",
+   "text": "<!-- @question id=q kind=short\nprompt: Say which.\n  Answer in one sentence: yes or no.\n  key idea: a or b?\n-->",
+   "ids": [
+    "q"
+   ]
   }
  ]
 }

@@ -526,8 +526,11 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
         }
         if text.starts_with(char::is_whitespace) {
             let more = text.trim();
+            // Only a field's name alone before the colon: `Answer in one sentence: yes or
+            // no.` and `key idea: a or b?` are a prompt's words.
             if let Some((name, _)) = more.split_once(':') {
-                if let Some(first) = name.split_whitespace().next() {
+                let words: Vec<&str> = name.split_whitespace().collect();
+                if let [first] = words.as_slice() {
                     let first = first.to_lowercase();
                     if ["answer", "key", "correct", "solution"].contains(&first.as_str()) {
                         return Err(refuse(
