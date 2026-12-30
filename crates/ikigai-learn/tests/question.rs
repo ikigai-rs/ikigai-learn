@@ -228,15 +228,31 @@ fn a_key_answers_only_under_its_course_key_capability() {
         Capability::root().attenuate(ikigai_learn::release::learner_grant("n1", "urn:p:l"));
     let other = Capability::root().attenuate(key::holder_grant("sealed", "other"));
     let file_only = Capability::root().attenuate([key::fs_read("sealed", "sample")]);
+    // Another course's key capability with this course's file scope: the kernel's floor
+    // admits it (the door declares the key family), so only the door's own check of this
+    // course's key capability denies it.
+    let mixed =
+        Capability::root().attenuate([key::scope("other"), key::fs_read("sealed", "sample")]);
     for (who, cap) in [
         ("reader", reader()),
         ("learner", learner),
         ("other", other),
         ("file", file_only),
+        ("mixed", mixed),
     ] {
         let got = get(&k, KEY, &cap);
         assert!(matches!(got, Err(Error::Denied(_))), "{who}: {got:?}");
     }
+    // The door declares the key family, so the kernel's floor denies a caller who holds no
+    // course's key capability before the door runs.
+    let declared = k
+        .describe(&Iri::parse(KEY).unwrap())
+        .expect("the key door describes itself")
+        .required_scopes(Verb::Source);
+    assert!(
+        declared.iter().any(|s| s == key::KEY_FAMILY),
+        "{declared:?}"
+    );
     // A course reader cannot read the sealed file around the door either.
     let raw = block_on(k.issue(
         Request::new(
