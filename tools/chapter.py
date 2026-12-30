@@ -354,10 +354,17 @@ def summary_chapters(summary):
     from markdown_it.tree import SyntaxTreeNode
 
     chapters = {}
+    seen_items = set()
     tree = SyntaxTreeNode(MarkdownIt("commonmark").parse(summary))
     for node in tree.walk():
         if node.type != "link" or node.parent.parent.type != "paragraph":
             continue
+        # mdBook takes only the first link in each list item, including nested items.
+        container = node.parent.parent.parent
+        if container.type == "list_item":
+            if container in seen_items:
+                continue
+            seen_items.add(container)
         link = urlsplit(node.attrs["href"])
         source = Path(unquote(link.path))
         if (link.scheme or link.netloc or source.is_absolute() or ".." in source.parts

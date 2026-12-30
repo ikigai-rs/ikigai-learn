@@ -252,7 +252,8 @@ field other than `published`.
 
 The builder reads Markdown links in the original `SUMMARY.md`, including titles with
 brackets, link titles and paths with spaces written as `my%20ch.md` or `<my ch.md>`.
-Commented entries do not count. A link to `d/` leads to `d/index.html` when
+Only the first link in each list item counts. Commented entries do not count.
+A link to `d/` leads to `d/index.html` when
 `d/README.md` is a chapter. At the book root, `index.html` also works when the
 first chapter has another name.
 

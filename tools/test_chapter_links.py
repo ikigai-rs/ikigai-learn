@@ -113,6 +113,20 @@ class ChapterLinks(unittest.TestCase):
                                  "for a page on another site or Book, use its full https:// address.")
                 self.assertFalse(self.out.exists())
 
+    def test_first_link_in_list_item(self):
+        for name in ("h", "k"):
+            (self.src / f"{name}.md").write_text(f"# {name.upper()}\n")
+        summary = "- [H](h.md) [K](k.md)\n"
+        page = self.build("[H](h.md)", summary)
+        self.assertIn('href="https://books.example/v1/h.html"', page)
+        with tempfile.TemporaryDirectory() as book:
+            subprocess.run([chapter.mdbook_command(), "build", str(self.src.parent),
+                            "--dest-dir", book], check=True, capture_output=True)
+            self.assertTrue((Path(book) / "h.html").is_file())
+            self.assertFalse((Path(book) / "k.html").exists())
+        with self.assertRaisesRegex(builder.Refusal, "unresolved link 'k.html'"):
+            self.build("[K](k.md)", summary)
+
     def test_file_address(self):
         with self.assertRaises(builder.Refusal) as error:
             self.build(settings='[book."books/learning"]\npublished = "https://books.example/v1/index.html"')

@@ -4,8 +4,9 @@
 
 - Chapter links now recognize spaces in paths, brackets in titles, Markdown link
   titles, chapter folders and the book's root page. Page titles and sidebar links
-  preserve punctuation in inline code. Commented chapters no longer
-  count. The builder names the page and unresolved link and refuses file addresses,
+  preserve punctuation in inline code. Same-page `#top` and text fragments stay local.
+  The builder ignores commented chapters and extra links in a summary list item.
+  It names the page and unresolved link and refuses file addresses,
   unused book tables and unknown book fields.
 
 - Chapter templates may declare `path_to_root` with `const`, `let`, or `var` and either
