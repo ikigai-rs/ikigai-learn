@@ -496,6 +496,19 @@ key_checks = [
      "build_release: The question 'plan-reviews' at line 40 of practice/retrieval.md falls in "
      "both the unit 'retrieval' and the unit 'spacing', and two units of one page never share a "
      "question: set their ranges (from, to) so they do not overlap."),
+    # Fourth round, 5 and 8: a key file outside sealed/keys/; a README in sealed/keys/.
+    (write("sealed/retrieval.toml", RETRIEVAL_KEYS), None,
+     "build_release: The file sealed/retrieval.toml is a key file outside sealed/keys/, where "
+     "no key is read, so its keys would be checked against nothing: move it to "
+     "sealed/keys/UNIT.toml, named after its unit."),
+    (write("sealed/key/retrieval.toml", RETRIEVAL_KEYS), None,
+     "build_release: The file sealed/key/retrieval.toml is a key file outside sealed/keys/, "
+     "where no key is read, so its keys would be checked against nothing: move it to "
+     "sealed/keys/UNIT.toml, named after its unit."),
+    (write("sealed/keys/README.md", "Keys live here.\n"), None,
+     "build_release: The file sealed/keys/README.md names no unit of the course, so its keys "
+     "would be checked against nothing: name it after its unit, as sealed/keys/UNIT.toml, or "
+     "remove it."),
     # 12. A key for an undeclared question; a self check with no key.
     (write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n[question.ghost]\nanswer = "made-up"\n'),
      None,
@@ -714,6 +727,13 @@ assert directive.holds("About 1,500,000 people", 1500000)
 assert directive.holds("About 1500000 people", "1,500,000")
 assert not directive.holds("slides/01-welcome.md", 1)
 assert not directive.holds("version 3.501", 3.5) and not directive.holds("a 15 b", "1,500")
+# Fourth round, 7: a numeric key is never part of another number. 9: Unicode forms.
+assert not directive.holds("version 0.5.4, about 1.5 hours", 5)
+assert directive.holds("Wait 5 days.", 5) and directive.holds("Wait 5.", "5")
+assert directive.holds("A caf\u00e9 au lait", "cafe\u0301 au lait")
+assert directive.holds("A cafe\u0301 au lait", "caf\u00e9 au lait")
+assert directive.holds("Rest 3\u20135 days", "3-5 days")
+assert directive.holds("Rest 3-5 days", "3\u20145 days")
 # A choice's key is an option id, which every reader sees: it is never matched.
 choice = directive.parse("u", "<!-- @question id=c kind=choice\nprompt: P\noption a: A\noption b: B\n-->")
 builder.scan("u", {"c": ("b", False)}, [("f.md", choice[0])], [("f.md", "option b: B")])
@@ -873,6 +893,9 @@ for name, edit in [
     ("chapter, navy, the theme menu", chapter_key('"navy"')),
     ("chapter, toc.html", chapter_key('"sidebar iframe"')),
     ("chapter, favicon", chapter_key('"original image"')),
+    # Fourth round, 8: a name that starts with a dot in sealed/keys/ is no key file.
+    ("dot files in sealed/keys/", both(write("sealed/keys/.gitkeep", ""),
+                                       write_bytes("sealed/keys/.DS_Store", b"\0\0\0\1Bud1"))),
 ]:
     with tempfile.TemporaryDirectory() as tmp:
         course = Path(tmp) / "course"

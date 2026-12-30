@@ -429,11 +429,31 @@ def check_key_files(course_dir, order):
     if not keys_dir.is_dir():
         return
     for path in sorted(keys_dir.iterdir()):
+        # A name that starts with a dot (.gitkeep, .DS_Store, which Finder writes) is no key
+        # file of anyone's.
+        if path.name.startswith("."):
+            continue
         if path.suffix != ".toml" or path.stem not in order:
             raise Refusal(
                 f"The file {SEALED.as_posix()}/{path.name} names no unit of the course, so its "
                 "keys would be checked against nothing: name it after its unit, as "
                 f"{SEALED.as_posix()}/UNIT.toml, or remove it.")
+
+
+def check_stray_keys(course_dir):
+    """Refuse a .toml file under sealed/ outside sealed/keys/ (sealed/UNIT.toml,
+    sealed/key/UNIT.toml): no key there is read, so a key in a directive would be published.
+    Run after each unit's own sealed check, which names a unit placed under sealed/."""
+    sealed = course_dir / SEALED_ROOT
+    if sealed.is_dir():
+        for path in sorted(sealed.rglob("*.toml")):
+            if path.parent != course_dir / SEALED and not any(
+                    p.startswith(".") for p in path.relative_to(sealed).parts):
+                raise Refusal(
+                    f"The file {rel(path, course_dir)} is a key file outside "
+                    f"{SEALED.as_posix()}/, where no key is read, so its keys would be "
+                    f"checked against nothing: move it to {SEALED.as_posix()}/UNIT.toml, "
+                    "named after its unit.")
 
 
 def check_sources(course_dir, manifest, order, books):
@@ -469,6 +489,7 @@ def check_sources(course_dir, manifest, order, books):
                 texts.append((rel(path, course_dir), text))
         scan_sources(unit, keys, questions, texts)
         found[unit] = (keys, questions)
+    check_stray_keys(course_dir)
     return found
 
 

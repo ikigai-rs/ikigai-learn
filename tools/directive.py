@@ -7,6 +7,7 @@ A refusal names the unit and the line, never the text of the line (it could hold
 """
 import html
 import re
+import unicodedata
 from decimal import Decimal
 
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -302,7 +303,12 @@ ATTRIBUTES = re.compile(r"(<!--\s*@question)[^\n]*?(?=-->|\n|$)", re.IGNORECASE)
 EMPHASIS = re.compile(r"\*+|~~|`+|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
 # Typographic quotes and apostrophes read as the plain ones.
 QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u2032": "'",
-                        "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2033": '"'})
+                        "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2033": '"',
+                        # Hyphens, dashes and the minus sign read as `-`: `3-5 days` is
+                        # `3\u20135 days`.
+                        "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-",
+                        "\u2014": "-", "\u2015": "-", "\u2212": "-", "\ufe58": "-",
+                        "\ufe63": "-", "\uff0d": "-"})
 # A number as a reader writes it: digits with an optional thousands comma and decimals.
 # No leading zero: `01` in a file name is a name, not the number 1.
 NUMBER = re.compile(r"(?<![\w.])(-?)(0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.(\d+))?(?!\w|\.\d)")
@@ -331,8 +337,11 @@ def outside_fences(text, edit):
 
 
 def plain(text):
-    """HTML unescaped, quotes made plain, whitespace collapsed to one space, case folded."""
-    return re.sub(r"\s+", " ", html.unescape(text).translate(QUOTES)).casefold().strip()
+    """HTML unescaped, Unicode in its compatibility composed form (NFKC: a combining accent
+    joined to its letter), quotes and dashes made plain, whitespace collapsed to one space,
+    case folded."""
+    text = unicodedata.normalize("NFKC", html.unescape(text)).translate(QUOTES)
+    return re.sub(r"\s+", " ", text).casefold().strip()
 
 
 def normal(text, markdown=False):
@@ -395,10 +404,13 @@ def holds(text, answer, markdown=False):
         needles = {plain(atom)}
         if markdown:
             needles.add(plain(EMPHASIS.sub("", atom)))
-        for needle in needles:
-            if needle and re.search(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", hay):
-                return True
         value = number(atom)
+        # A number is never part of another: `5` is not in `0.5.4` or `1.5`.
+        before, after = (r"(?<!\w)(?<!\d\.)", r"(?!\w|\.\d)") if value is not None \
+            else (r"(?<!\w)", r"(?!\w)")
+        for needle in needles:
+            if needle and re.search(before + re.escape(needle) + after, hay):
+                return True
         if value is not None:
             if numbers is None:
                 numbers = {number(m.group(0)) for m in NUMBER.finditer(hay)}
