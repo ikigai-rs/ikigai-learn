@@ -833,7 +833,7 @@ with tempfile.TemporaryDirectory() as tmp:
                        '[book."books/learning"]\npublished = "https://books.example/read/"\n')
     (course / "books/learning/src/README.md").write_text(
         "# First\n\n[Omitted](practice/retrieval.md)\n\n## Middle\n\n"
-        "[Before](#first) [After](index.html#last) [Here](#middle)\n\n"
+        "[Before](#first) [After](index.html#last) [Here](#middle) [Self](README.md#middle)\n\n"
         '<span id="note">Note</span> [Note](#note)\n\n## Last\n')
     builder.build(course, "v1", Path(tmp) / "out", False)
     html = (Path(tmp) / "out/v1/unit/root/page/index.html").read_text()
@@ -842,7 +842,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'href="#middle"' in html and 'href="#note"' in html
     assert "Omitted" not in html
     assert html.count('aria-describedby="learn-leaves-course"') == 2
-    assert 'href="#middle" aria-describedby' not in html
+    assert 'href="index.html#middle">Self</a>' in html
 
 
 # The first unresolved navigation in the retained text wins, in reading order.

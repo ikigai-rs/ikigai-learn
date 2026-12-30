@@ -378,32 +378,34 @@ def published_address(unit, manifest, where):
     )
 
 
-def chapter_links(chapters, page, omitted, published, where):
+def chapter_links(chapters, out, page, omitted, published, where):
     """Resolve reader navigation in book coordinates, independent of the shared asset root."""
     pages = {}
     for source in chapters:
-        if source.endswith(".md"):
+        if source.endswith(".md") and not Path(source).is_absolute() and ".." not in Path(source).parts:
             target = chapter_page(source)
             # In a book of one mdBook leaves other README links as README.html.
-            pages[Path(source).with_suffix(".html")] = pages[target] = target
+            pages[Path(source)] = pages[Path(source).with_suffix(".html")] = pages[target] = target
 
     def navigate(url):
         link = urlsplit(url.strip())
         path = unquote(link.path)
         if link.scheme or link.netloc or path.startswith("/"):
             return url
-        relative = Path(posixpath.normpath(page.parent / path))
-        target = pages.get(relative) if path else page
+        relative = Path(posixpath.normpath(page.parent / path)) if path else page
+        target = pages.get(relative)
+        if target is None or (relative != page and (out / relative).is_file()):
+            return url  # A shipped file still goes through asset relocation.
+        suffix = url.strip()[len(link.path):]
         if target == page and unquote(link.fragment) not in omitted:
-            return url
-        if target is None:
-            return url
+            # A self-link to README.md can render as README.html even on index.html.
+            return url if relative == page else quote(page.name) + suffix
         if not published:
             raise chapter_assets.AssetError(
                 f"links to {url!r} outside this unit: set published to the HTTPS address of the book "
                 f"under [book.{json.dumps(where)}] in course.toml or change the link."
             )
-        return published + quote(target.as_posix()) + url.strip()[len(link.path):]
+        return published + quote(target.as_posix()) + suffix
 
     return navigate
 
@@ -779,9 +781,9 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
                 "as an asset: name a file mdBook copies or remove it from assets."
             )
     try:
+        navigate = chapter_links(chapters, out, page_rel, omitted, published, spec["path"])
         used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
-                                      spec.get("assets", []), work_src,
-                                      chapter_links(chapters, page_rel, omitted, published, spec["path"]))
+                                      spec.get("assets", []), work_src, navigate)
     except chapter_assets.AssetError as error:
         raise Refusal(f"The unit {unit!r} {error}") from error
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()
