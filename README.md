@@ -414,11 +414,12 @@ refused by its line only, never its text.
   not text and is never matched; an SVG or HTML source is matched as a reader meets it, never
   its coordinates or markup; `book.toml` and `deck.toml` are not matched as sources, since
   neither is copied into a release and the built check reads what they produce. So a key `5`
-  builds beside an ordinary picture, and a key `html` beside `[output.html]`. The match collapses whitespace, unescapes HTML, reads curly quotes as
-  plain ones and folds case, for text, numbers and each item of a list; it matches whole
-  words, in Unicode's NFKC form with every dash read as `-` (`3–5 days` is `3-5 days`), and
-  a number by its value, never as part of another (`5` is not in `0.5.4` or `1.5`) (`3.50` and `3.5`, `1,500,000` and `1500000`, never `01`
-  and `1`). In Markdown, outside fences only, it strips emphasis and inline code markers
+  builds beside an ordinary picture, and a key `html` beside `[output.html]`. The match
+  collapses whitespace, unescapes HTML, reads curly quotes as plain ones and folds case, for
+  text, numbers and each item of a list; it reads Unicode in its NFKC form with every dash as
+  `-` (`3–5 days` is `3-5 days`); it matches whole words, and a number by its value (`3.50`
+  and `3.5`, `1,500,000` and `1500000`, never `01` and `1`), never as part of another (`5`
+  is not in `0.5.4` or `1.5`). In Markdown, outside fences only, it strips emphasis and inline code markers
   (`zebra **crossing**`) and skips a directive's attributes, so a key `5` builds beside
   `minutes=5`; inside a fence it reads every word. A choice's key is an option id, which its directive
   names on purpose, and is never matched. A `taught = true` key is matched against its own
