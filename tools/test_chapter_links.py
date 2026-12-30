@@ -128,11 +128,18 @@ class ChapterLinks(unittest.TestCase):
             self.build("[K](k.md)", summary)
 
     def test_file_address(self):
-        with self.assertRaises(builder.Refusal) as error:
-            self.build(settings='[book."books/learning"]\npublished = "https://books.example/v1/index.html"')
-        self.assertEqual(str(error.exception),
-                         'The unit \'lesson\' has a file address under [book."books/learning"] in course.toml: '
-                         'set published to the HTTPS directory containing the book, without the file name.')
+        settings = '[book."books/learning"]\npublished = "{}"'
+        folder = "https://user.github.io/my.book"
+        for address in ("https://books.example/v1/index.html", folder):
+            with self.subTest(address=address):
+                with self.assertRaises(builder.Refusal) as error:
+                    self.build(settings=settings.format(address))
+                self.assertEqual(str(error.exception),
+                                 'The unit \'lesson\' has a file address under [book."books/learning"] '
+                                 'in course.toml: set published to the HTTPS directory containing the '
+                                 'book, without the file name, or add a slash at the end if it is a folder.')
+        page = self.build("[First](first.md)", settings=settings.format(folder + "/"))
+        self.assertIn(f'href="{folder}/first.html"', page)
 
     def test_book_settings(self):
         for settings, message in (

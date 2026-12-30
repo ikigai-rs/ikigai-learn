@@ -402,7 +402,7 @@ def published_address(unit, manifest, where):
                     raise Refusal(
                         f"The unit {unit!r} has a file address under [book.{json.dumps(where)}] "
                         "in course.toml: set published to the HTTPS directory containing the "
-                        "book, without the file name."
+                        "book, without the file name, or add a slash at the end if it is a folder."
                     )
                 return address.rstrip("/") + "/"
         except ValueError:

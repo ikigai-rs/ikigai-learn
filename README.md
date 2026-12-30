@@ -247,7 +247,8 @@ published = "https://books.example/learning/"
 All units with that path share the address. Use the directory, for example
 `https://books.example/learning/`, without a file name such as `index.html`, credentials,
 a query or a fragment. A trailing slash is optional unless the directory name looks
-like a file name. The builder refuses a book table that no chapter unit uses and any
+like a file name, as in `https://user.github.io/my.book/`. The builder refuses a
+book table that no chapter unit uses and any
 field other than `published`.
 
 The builder reads Markdown links in the original `SUMMARY.md`, including titles with
