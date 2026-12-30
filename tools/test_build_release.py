@@ -300,6 +300,7 @@ def unit_at_course_root(course):
 WELCOME_LINES = (SAMPLE / "units" / "intro" / "slides" / "01-welcome.md").read_text().count("\n")
 CHAPTER_LINE = (SAMPLE / CHAPTER).read_text().split("\n").index("## Spacing it out") + 1
 INTRO_KEYS = "sealed/keys/intro.toml"
+RETRIEVAL_KEYS = '[question.first-habit]\nanswer = "Reading a page twice"\ntaught = true\n'
 SEALED_IN = ("which is or leads to a file under the sealed path sealed/, and nothing there is "
              "ever read into a unit: remove that include, link or file.")
 key_checks = [
@@ -369,6 +370,46 @@ key_checks = [
      f"at line {WELCOME_LINES + 4}: the question `q` has the field `answer` on an indented line, "
      "which puts its key in the unit's source: remove it and put the key in the unit's file "
      "under the course's sealed path."),
+    # Third round, 7: an additional-js outside src/, and a text file that is not UTF-8.
+    (both(write("books/learning/extra.js", "// made-up zebra answer\n"),
+          write("sealed/keys/retrieval.toml", RETRIEVAL_KEYS
+                + '[question.zeb]\nanswer = "made-up zebra answer"\n')), None,
+     "build_release: The unit 'retrieval' has the key of question 'zeb' in its source "
+     "books/learning/extra.js, and a key's text never reaches a release: remove it there, or, "
+     "when the unit teaches that answer in its own words, set taught = true for the question "
+     "in sealed/keys/retrieval.toml."),
+    (both(lambda course: (course / "books/learning/src/practice/notes.txt").write_bytes(
+              b"\xff\xfe made-up zebra answer\n"),
+          write("sealed/keys/retrieval.toml", RETRIEVAL_KEYS
+                + '[question.zeb]\nanswer = "made-up zebra answer"\n')), None,
+     "build_release: The unit 'retrieval' has the key of question 'zeb' in its source "
+     "books/learning/src/practice/notes.txt, and a key's text never reaches a release: remove "
+     "it there, or, when the unit teaches that answer in its own words, set taught = true for "
+     "the question in sealed/keys/retrieval.toml."),
+    # Third round, 8: emphasis in a deck; a key after `<!-- @question` inside a fence; an
+    # answer the match cannot check.
+    (both(slide_text("\nMeet at the zebra **crossing** at _noon_.\n"),
+          write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                '[question.zeb]\nanswer = "zebra crossing at noon"\n')), None,
+     "build_release: The unit 'intro' has the key of question 'zeb' in its source "
+     "units/intro/slides/01-welcome.md, and a key's text never reaches a release: remove it "
+     "there, or, when the unit teaches that answer in its own words, set taught = true for the "
+     "question in sealed/keys/intro.toml."),
+    (both(slide_text("\n```html\n<!-- @question made-up zebra\n```\n"),
+          write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                '[question.zeb]\nanswer = "made-up zebra"\n')), None,
+     "build_release: The unit 'intro' has the key of question 'zeb' in its source "
+     "units/intro/slides/01-welcome.md, and a key's text never reaches a release: remove it "
+     "there, or, when the unit teaches that answer in its own words, set taught = true for the "
+     "question in sealed/keys/intro.toml."),
+] + [
+    (write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n[question.when]\nanswer = ' + bad
+           + '\n'), None,
+     "build_release: The key file of the unit 'intro' (sealed/keys/intro.toml) gives "
+     "[question.when] an answer the builder cannot look for in the unit's text (a date or "
+     "time, true or false, or an empty text, list or table): write it as text or a number.")
+    for bad in ("2026-12-29", "true", '""', "[]")
+] + [
     # Third round, 2: `<!--` and `@key` on different lines, `@keys`, `@question` on the next
     # line with an answer field.
     (slide_text("\n<!--\n@key why-test made-up\n-->\n"), None,
@@ -643,6 +684,20 @@ assert directive.holds("Wait 42 days", 42) and directive.holds("pi is 2.5", 2.5)
 assert directive.holds("one, made-up two", ["absent", "made-up two"])
 assert not directive.holds("<!-- @question id=e kind=exercise minutes=5 check=self\nprompt: P\n-->", 5)
 assert directive.holds("<!-- @question id=e kind=exercise minutes=5\nprompt: Do it in 5\n-->", 5)
+# Third round, 8: emphasis outside fences, a key after `<!-- @question` inside a fence, a
+# curly apostrophe, a number however it is written.
+assert directive.holds("Meet at the zebra **crossing** at _noon_.", "zebra crossing at noon",
+                       markdown=True)
+assert directive.holds("```\n<!-- @question made-up zebra\n```", "made-up zebra", markdown=True)
+assert not directive.holds("<!-- @question made-up zebra\nprompt: P\n-->", "made-up zebra",
+                           markdown=True)
+assert directive.holds("Don\u2019t panic", "don't panic")
+assert directive.holds("It costs 3.50 today", 3.5) and directive.holds("It costs 3.50", "3.50")
+assert directive.holds("It costs 3.5", "3.50")
+assert directive.holds("About 1,500,000 people", 1500000)
+assert directive.holds("About 1500000 people", "1,500,000")
+assert not directive.holds("slides/01-welcome.md", 1)
+assert not directive.holds("version 3.501", 3.5) and not directive.holds("a 15 b", "1,500")
 # A choice's key is an option id, which every reader sees: it is never matched.
 choice = directive.parse("u", "<!-- @question id=c kind=choice\nprompt: P\noption a: A\noption b: B\n-->")
 builder.scan("u", {"c": ("b", False)}, [("f.md", choice[0])], [("f.md", "option b: B")])

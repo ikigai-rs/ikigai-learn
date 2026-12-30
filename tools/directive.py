@@ -7,6 +7,7 @@ A refusal names the unit and the line, never the text of the line (it could hold
 """
 import html
 import re
+from decimal import Decimal
 
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A directive's word: `@`, then letters, digits, `-` and `_`, ending at anything else, so
@@ -296,11 +297,69 @@ def parse_one(unit, line, head, fields):
 ATTRIBUTES = re.compile(r"(<!--\s*@question)[^\n]*?(?=-->|\n|$)", re.IGNORECASE)
 
 
-def normal(text):
-    """Text as the key match reads it: HTML unescaped, a question directive's attributes
-    skipped, whitespace collapsed to one space, case folded."""
-    text = ATTRIBUTES.sub(r"\1", html.unescape(text))
-    return re.sub(r"\s+", " ", text).casefold().strip()
+# Markdown emphasis and inline code markers, stripped outside fences: `zebra **crossing**`
+# reads as `zebra crossing`. An underscore inside a word (`made_up`) stays.
+EMPHASIS = re.compile(r"\*+|~~|`+|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
+# Typographic quotes and apostrophes read as the plain ones.
+QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u2032": "'",
+                        "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2033": '"'})
+# A number as a reader writes it: digits with an optional thousands comma and decimals.
+# No leading zero: `01` in a file name is a name, not the number 1.
+NUMBER = re.compile(r"(?<![\w.])(-?)(0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.(\d+))?(?!\w|\.\d)")
+
+
+def outside_fences(text, edit):
+    """text with edit applied to each run of lines outside a Markdown fence; fenced lines
+    are kept as they are, so a key written in a code example is still read whole."""
+    out, run, fence = [], [], None
+    for line in text.split("\n"):
+        m = fence_marker(line.rstrip("\r"))
+        if fence is None and not m:
+            run.append(line)
+            continue
+        if run:
+            out.append(edit("\n".join(run)))
+            run = []
+        if fence is None:
+            fence = (m[0], m[1])
+        elif m and m[0] == fence[0] and m[1] >= fence[1] and not m[2].strip():
+            fence = None
+        out.append(line)
+    if run:
+        out.append(edit("\n".join(run)))
+    return "\n".join(out)
+
+
+def plain(text):
+    """HTML unescaped, quotes made plain, whitespace collapsed to one space, case folded."""
+    return re.sub(r"\s+", " ", html.unescape(text).translate(QUOTES)).casefold().strip()
+
+
+def normal(text, markdown=False):
+    """Text as the key match reads it: a question directive's attributes skipped (outside
+    fences in Markdown, and only in a real comment of a page, never escaped text), Markdown
+    emphasis stripped outside fences, then plain()."""
+    if markdown:
+        text = outside_fences(text, lambda t: EMPHASIS.sub("", ATTRIBUTES.sub(r"\1", t)))
+    else:
+        text = ATTRIBUTES.sub(r"\1", text)
+    return plain(text)
+
+
+def unmatchable(answer):
+    """True when a key holds something the match cannot look for in text: a date or time,
+    true or false, an empty text, list or table."""
+    if isinstance(answer, bool) or answer is None:
+        return True
+    if isinstance(answer, (int, float)):
+        return False
+    if isinstance(answer, str):
+        return not answer.strip()
+    if isinstance(answer, list):
+        return not answer or any(unmatchable(a) for a in answer)
+    if isinstance(answer, dict):
+        return not answer or any(unmatchable(a) for a in answer.values())
+    return True
 
 
 def atoms(answer):
@@ -318,13 +377,33 @@ def atoms(answer):
     return []
 
 
-def holds(text, answer):
-    """True when normal(text) holds one of the key's texts as whole words."""
-    hay = normal(text)
+def number(text):
+    """The value of a number as NUMBER reads it, or None."""
+    m = NUMBER.fullmatch(text.strip())
+    if not m:
+        return None
+    sign, whole, frac = m.groups()
+    return Decimal(sign + whole.replace(",", "") + ("." + frac if frac else ""))
+
+
+def holds(text, answer, markdown=False):
+    """True when normal(text) holds one of the key's texts as whole words, or, for a number,
+    the same number however it is written (3.50 and 3.5, 1,500,000 and 1500000)."""
+    hay = normal(text, markdown)
+    numbers = None
     for atom in atoms(answer):
-        needle = re.sub(r"\s+", " ", html.unescape(atom)).casefold().strip()
-        if needle and re.search(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", hay):
-            return True
+        needles = {plain(atom)}
+        if markdown:
+            needles.add(plain(EMPHASIS.sub("", atom)))
+        for needle in needles:
+            if needle and re.search(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", hay):
+                return True
+        value = number(atom)
+        if value is not None:
+            if numbers is None:
+                numbers = {number(m.group(0)) for m in NUMBER.finditer(hay)}
+            if value in numbers:
+                return True
     return False
 
 

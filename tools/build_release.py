@@ -337,6 +337,11 @@ def load_keys(unit, course_dir):
             raise Refusal(f"The key file of the unit {unit!r} ({where}) sets taught on "
                           f"[question.{qid}] to something other than true or false: set "
                           "taught = true or remove it.")
+        if directive.unmatchable(entry["answer"]):
+            raise Refusal(f"The key file of the unit {unit!r} ({where}) gives [question.{qid}] "
+                          "an answer the builder cannot look for in the unit's text (a date or "
+                          "time, true or false, or an empty text, list or table): write it as "
+                          "text or a number.")
         keys[qid] = (entry["answer"], taught)
     return keys
 
@@ -400,7 +405,7 @@ def scan(unit, keys, questions, texts, where_built=None):
                     f"from the directive; it belongs only in {SEALED.as_posix()}/{unit}.toml.")
             continue
         for name, text in texts:
-            if directive.holds(text, answer):
+            if directive.holds(text, answer, markdown=name.lower().endswith((".md", ".markdown"))):
                 what = "built page" if where_built else "source"
                 raise Refusal(
                     f"The unit {unit!r} has the key of question {qid!r} in its {what} {name}, "
