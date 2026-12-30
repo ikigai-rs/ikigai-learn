@@ -55,6 +55,7 @@ from importlib import metadata
 from pathlib import Path
 
 import chapter
+import chapter_assets
 import directive
 from chapter import Refusal
 
@@ -688,12 +689,12 @@ def check_self_contained(unit, unit_dir, assets=()):
         found = REMOTE.search(page.read_text("utf-8", errors="replace"))
         if found:
             url = next(g for g in found.groups() if g)
-            remedy = ("remove that load or use a relative path to a file in the book."
-                      if assets else "remove that load from the deck, or build with a Lectern "
-                      "that copies it into the release.")
+            if assets:
+                raise Refusal(f"The unit {unit!r} {chapter_assets.remote_load(url)}")
             raise Refusal(
                 f"The unit {unit!r} builds a page that loads {url} from another host, and a "
-                f"release must be self-contained: {remedy}"
+                "release must be self-contained: remove that load from the deck, or build with a "
+                "Lectern that copies it into the release."
             )
 
 

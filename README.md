@@ -287,7 +287,10 @@ shared directory, including the trailing slash, even for a chapter at the book r
 Use `new URL(path_to_root || "./", document.baseURI)` as the base for named files.
 The sidebar uses a separate `mdbook_navigation_root` to stay in the unit. A custom
 `theme/index.hbs` must declare `path_to_root` in a script with `const`, `let` or `var`,
-a double-quoted relative root and a semicolon; the builder refuses a page without it.
+using `""` at the book root or one `../` per directory level, as in
+`var path_to_root = "../";`. Single quotes also work. The semicolon is optional at
+the end of a line. The builder rewrites every such declaration and refuses a page
+without one.
 
 A script beside the kernel can use
 `new URL("kernel.wasm", document.currentScript.src)` while it runs, or
@@ -299,7 +302,9 @@ The builder refuses import maps and XML stylesheet processing instructions; use 
 module paths and document stylesheet links instead. In shared scripts, static imports and re-exports
 must use relative paths to existing files. The builder follows literal relative paths in
 dynamic imports, ignores bare names such as `import("node:fs")` and leaves computed
-paths to the author. List their targets in `assets`. The builder follows references in shared XHTML.
+paths to the author. List their targets in `assets`. A template literal without
+substitutions counts as a literal path. The builder follows references in shared XHTML
+and checks it for remote loads and answer text just as it checks HTML.
 It refuses links to local folders: point them and directory frames at a file such as
 `folder/index.html`. Missing local references that do not identify
 a chapter or an omitted heading remain unchanged.

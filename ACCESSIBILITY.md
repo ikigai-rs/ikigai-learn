@@ -101,7 +101,9 @@ and this file will say what has not been tested.
   `tools/test_build_release.py`. Missing template root declarations, folder links, import maps,
   missing shared-module imports, and XML stylesheet instructions name the page or file and
   explain what to change. `tools/test_chapter_assets.py` checks these refusals and the
-  remote-load and answer refusals for shared XHTML.
+  remote-load and answer refusals for shared XHTML. A remote script import uses the
+  same remote-load sentence. A parent folder link at the book root gets the same
+  direct-file guidance as other folder links.
 - **`tools/install_mdbook.sh`** (run by `tools/install_lectern.sh` unless `MDBOOK` is set): two
   sentences, prefixed `install_mdbook:`. A platform it does not pin ("mdBook 0.5.4 is pinned here
   for x86_64 Linux, ARM Linux and Apple silicon, not {os} {arch}: install mdBook 0.5.4 another

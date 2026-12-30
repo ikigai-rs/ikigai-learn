@@ -19,6 +19,11 @@ class AssetError(Exception):
     """A chapter dependency the builder cannot safely publish."""
 
 
+def remote_load(url):
+    return (f"builds a page that loads {url} from another host, and a release must be "
+            "self-contained: remove that load or use a relative path to a file in the book.")
+
+
 def relative(target, parent):
     return quote(Path(os.path.relpath(target, parent)).as_posix())
 
@@ -58,13 +63,24 @@ SVG_URLS = {"fill", "stroke", "filter", "mask", "clip-path"}
 
 def module_urls(data, include_static_bare=False):
     """Literal imports, ignoring comments and strings containing examples."""
-    previous = before = dynamic = None
+    previous = before = dynamic = template = None
     for kind, value in JavascriptLexer().get_tokens(data):
         if kind in Comment or kind in Whitespace:
             continue
+        # Pygments splits template literals into pieces. A substitution ends
+        # the literal candidate, but keep scanning the expression for imports.
+        if template is not None:
+            if kind is String.Backtick:
+                if value == "`":
+                    dynamic = "".join(template)
+                    template = None
+                else:
+                    template.append(value)
+                continue
+            template = None
         # A string followed by an operator is only the start of a computed path.
         if dynamic is not None:
-            if value in (")", ","):
+            if value in (")", ",") and dynamic.startswith(("./", "../", "//", "https://", "http://")):
                 yield dynamic
             dynamic = None
         if kind in (String.Single, String.Double):
@@ -72,8 +88,10 @@ def module_urls(data, include_static_bare=False):
             relative_path = url.startswith(("./", "../"))
             if previous in ("import", "from") and (include_static_bare or relative_path):
                 yield url
-            elif (before, previous) == ("import", "(") and relative_path:
+            elif (before, previous) == ("import", "("):
                 dynamic = url
+        elif (before, previous, value) == ("import", "(", "`"):
+            template = []
         # Property calls, including optional chaining, are ordinary methods.
         before, previous = previous, None if previous == "." else value
 
@@ -214,7 +232,7 @@ class RootScript(HTMLParser):
         super().__init__()
         self.lines = [0] + [m.end() for m in re.finditer("\n", text)]
         self.in_script = False
-        self.match = None
+        self.matches = []
         self.feed(text)
 
     def handle_starttag(self, tag, attrs):
@@ -228,32 +246,34 @@ class RootScript(HTMLParser):
             self.in_script = False
 
     def handle_data(self, data):
-        if not self.in_script or self.match:
+        if not self.in_script:
             return
-        candidates = list(re.finditer(
-            r'\b(const|let|var)\s+path_to_root\s*=\s*"((?:\.\./)*)"\s*;', data))
-        offset = 0
-        for kind, value in JavascriptLexer().get_tokens(data):
-            end = offset + len(value)
-            if kind not in Comment and kind not in String:
-                for candidate in candidates:
-                    if offset <= candidate.start() < end:
-                        base = self.lines[self.getpos()[0] - 1] + self.getpos()[1]
-                        self.match = (base + candidate.start(), base + candidate.end(),
-                                      candidate[1], candidate[2])
-                        return
-            offset = end
+        base = self.lines[self.getpos()[0] - 1] + self.getpos()[1]
+        # get_tokens strips leading newlines. Use the lexer's original offsets
+        # so a declaration inside a comment can never inherit a code offset.
+        for offset, kind, value in JavascriptLexer().get_tokens_unprocessed(data):
+            if value not in ("const", "let", "var") or kind in Comment or kind in String:
+                continue
+            match = ROOT_DECLARATION.match(data, offset)
+            if match:
+                self.matches.append((base + offset, base + match.end(), value, match["path"]))
+
+
+ROOT_DECLARATION = re.compile(
+    r"""(?:const|let|var)\s+path_to_root\s*=\s*(?P<quote>["'])(?P<path>(?:\.\./)*)(?P=quote)"""
+    r"(?:\s*;|(?=[ \t]*(?://|\n|$)))"
+)
 
 
 def page_roots(text, root, out, page):
     """Keep the pinned renderer's two sidebar lookups relative to the unit."""
-    found = RootScript(text).match
-    if found is None:
+    found = RootScript(text).matches
+    if not found:
         raise AssetError(f"has no path_to_root declaration in {page!r}: the page template must contain "
                          'const, let, or var path_to_root = "../"; (or "" at the book root).')
-    start, end, keyword, navigation = found
-    text = (text[:start] + f'{keyword} mdbook_navigation_root = "{navigation}";\n'
-            f'            {keyword} path_to_root = "{root}/";' + text[end:])
+    for start, end, keyword, navigation in reversed(found):
+        text = (text[:start] + f'{keyword} mdbook_navigation_root = "{navigation}";\n'
+                f'            {keyword} path_to_root = "{root}/";' + text[end:])
     match = re.search(r'<script src="(?:\.\./)*(toc(?:-[0-9a-f]{8})?\.js)"></script>', text)
     if match:
         script = out / match[1]
@@ -297,13 +317,14 @@ def publish(out, page, local, shared, named, src, navigate):
         if parsed.scheme or not path or "\0" in path or Path(path).is_absolute():
             return url
         target = (document.parent / path).resolve()
-        if not target.is_relative_to(out):
-            return url
-        if target.is_dir() and not frame:
+        inside = target.is_relative_to(out)
+        if not frame and (path.endswith("/") or (inside and target.is_dir())):
             raise AssetError(
                 f"links to the folder {url!r} in {document.relative_to(out).as_posix()!r}: "
                 "link directly to a file instead."
             )
+        if not inside:
+            return url
         if (module and target.is_file()) or (frame and target.is_dir()):
             raise AssetError(
                 f"loads {url!r} in {document.relative_to(out).as_posix()!r}, which "
@@ -347,6 +368,8 @@ def publish(out, page, local, shared, named, src, navigate):
         elif suffix in (".js", ".mjs"):
             for url in module_urls(document.read_text("utf-8", errors="replace"),
                                    include_static_bare=True):
+                if re.match(r"^(?:https?:)?//", url, re.I):
+                    raise AssetError(remote_load(url))
                 target = (document.parent / unquote(urlsplit(url).path)).resolve()
                 if (not url.startswith(("./", "../")) or
                         not target.is_relative_to(out) or not target.is_file()):

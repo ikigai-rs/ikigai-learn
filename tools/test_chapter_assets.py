@@ -38,6 +38,46 @@ class ChapterAssets(unittest.TestCase):
                 text = self.build(f'<script>{keyword} path_to_root = "../";</script>')
                 self.assertIn(f'{keyword} path_to_root = "../shared/";', text)
 
+    def test_all_root_declarations(self):
+        declaration = 'var path_to_root = "";'
+        text = self.build(f'<script>{declaration}\n{declaration}</script><script>{declaration}</script>')
+        self.assertEqual(text.count('var path_to_root = "../shared/";'), 3)
+
+    def test_leading_blank_lines(self):
+        blank = "\n" * 50
+        declaration = 'var path_to_root = "";'
+        text = self.build(f'<script>{blank}{declaration}</script>')
+        self.assertIn('var path_to_root = "../shared/";', text)
+
+    def test_leading_blank_lines_before_comment(self):
+        blank = "\n" * 50
+        comment = '// const path_to_root = "";'
+        text = self.build(f'<script>{blank}{comment}\n{" " * 50}var path_to_root = "";</script>')
+        self.assertIn(comment, text)
+        self.assertIn('var path_to_root = "../shared/";', text)
+
+    def test_root_quotes_and_semicolon(self):
+        for value in ("'../';", '"../"', "'../'"):
+            with self.subTest(value=value):
+                text = self.build(f'<script>let path_to_root = {value}\nrun();</script>')
+                self.assertIn('let path_to_root = "../shared/";', text)
+                self.assertIn('let mdbook_navigation_root = "../";', text)
+                self.assertIn('\nrun();', text)
+
+    def test_parent_folder_at_book_root(self):
+        with self.assertRaisesRegex(assets.AssetError, "links to the folder.*page.html.*link directly"):
+            self.build('<script>const path_to_root = "";</script><a href="../">up</a>')
+
+    def test_remote_shared_import(self):
+        with self.assertRaisesRegex(assets.AssetError, "loads https://e.org/y.js from another host"):
+            self.build('<script>const path_to_root = "";</script><script src="x.js"></script>',
+                       {"x.js": 'import "https://e.org/y.js"'})
+
+    def test_dynamic_template_literal(self):
+        self.build('<script>const path_to_root = "";</script><script src="x.js"></script>',
+                   {"x.js": 'import(`./y.js`); import(`./lang-${n}.js`)', "y.js": "export default 1"})
+        self.assertTrue((self.shared / "y.js").is_file())
+
     def test_missing_root_and_examples(self):
         for markup in ('<!-- const path_to_root = ""; -->',
                        '<pre><code>const path_to_root = "";</code></pre>',

@@ -2,8 +2,11 @@
 
 ## 0.2.2 (unreleased)
 
-- Chapter templates may declare `path_to_root` with `const`, `let`, or `var`; a missing
-  declaration stops the build. Shared script imports and XHTML references are followed.
+- Chapter templates may declare `path_to_root` with `const`, `let`, or `var` and either
+  quote style. The builder rewrites all such declarations and refuses a missing one.
+  It follows literal relative imports in shared scripts and references in XHTML.
+  Computed imports can name their targets in `assets`. Calls to methods named `import`
+  and bare names in dynamic imports no longer cause missing-file refusals.
   Shared XHTML receives the same remote-load and answer checks as HTML.
   Folder links, import maps, and XML stylesheet instructions are refused with guidance.
 
