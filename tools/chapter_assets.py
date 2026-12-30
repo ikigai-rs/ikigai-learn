@@ -261,7 +261,7 @@ class RootScript(HTMLParser):
 
 ROOT_DECLARATION = re.compile(
     r"""(?:const|let|var)\s+path_to_root\s*=\s*(?P<quote>["'])(?P<path>(?:\.\./)*)(?P=quote)"""
-    r"(?:\s*;|(?=[ \t]*(?://|\n|$)))"
+    r"(?:\s*;|(?=[ \t]*(?://|/\*[^\n]*?\*/[ \t]*(?://|\n|$)|\n|$)))"
 )
 
 
@@ -321,7 +321,7 @@ def publish(out, page, local, shared, named, src, navigate):
         if not frame and (path.endswith("/") or (inside and target.is_dir())):
             raise AssetError(
                 f"links to the folder {url!r} in {document.relative_to(out).as_posix()!r}: "
-                "link directly to a file instead."
+                "link directly to a file instead; for a page on another site or Book, use its full https:// address."
             )
         if not inside:
             return url

@@ -457,7 +457,8 @@ def readable(text):
     """The text a reader of an HTML or SVG page meets: text, comments, and the alt, title,
     label and value attributes; never a script, a style sheet or the viewport tag, which the
     renderers write."""
-    text = re.sub(r"<(script|style)\b[^>]*>.*?</\1\s*>", " ", text, flags=re.S | re.I)
+    text = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", text, flags=re.S)
+    text = re.sub(r"<(script|style)\b[^>]*?(?<!/)>.*?</\1\s*>", " ", text, flags=re.S | re.I)
     # The viewport tag a renderer writes on every page (`initial-scale=1.0`) is no reader's text.
     text = re.sub(r"<meta\s[^>]*name\s*=\s*[\"']?viewport\b[^>]*>", " ", text, flags=re.I)
     out, at = [], 0

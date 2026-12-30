@@ -168,6 +168,58 @@ class ChapterAssets(unittest.TestCase):
                     builder.build(course, "v1", release, False)
                 self.assertFalse(release.exists())
 
+    def test_shared_page_key_forms(self):
+        course = self.base / "course"
+        shutil.copytree(Path(__file__).resolve().parent.parent / "sample/course", course)
+        key = course / "sealed/keys/spacing.toml"
+        key.write_text(key.read_text().replace(
+            "A made-up sample list: two, five and eleven days.", "purple heron"))
+        source = course / "books/learning/src/practice"
+        chapter = source / "retrieval.md"
+        original = chapter.read_text()
+        forms = (
+            ("xhtml", "<p><![CDATA[purple heron]]></p>"),
+            ("xhtml", '<script src="x.js"/><p>purple heron</p><script src="y.js"></script>'),
+            ("xhtml", '<style/><p>purple heron</p><style></style>'),
+            ("xhtml", "<script>purple heron</script>"),
+            ("xhtml", "<?note purple heron?>"),
+            ("xhtml", '<p data-note="purple heron">text</p>'),
+            ("xhtml", "<p>purple <b>heron</b></p>"),
+        )
+        for index, (suffix, content) in enumerate(forms):
+            with self.subTest(suffix=suffix, content=content):
+                filename = f"q{index}.{suffix}"
+                chapter.write_text(original.replace(
+                    "## Spacing it out", f'## Spacing it out\n\n<iframe src="{filename}"></iframe>\n'))
+                (source / filename).write_text(content)
+                release = self.base / f"refused-{index}"
+                with self.assertRaisesRegex(builder.Refusal, "key of question 'plan-reviews'"):
+                    builder.build(course, "v1", release, False)
+                self.assertFalse(release.exists())
+                (source / filename).unlink()
+
+    def test_readable_xhtml(self):
+        import directive
+        for markup in ("<p><![CDATA[purple <b>heron</b>]]></p>",
+                       '<script src="x.js"/><p>purple <b>heron</b></p><script></script>',
+                       '<style/><p>purple <b>heron</b></p><style></style>'):
+            with self.subTest(markup=markup):
+                self.assertTrue(directive.holds(directive.readable(markup), "purple heron"))
+
+    def test_root_block_comment_without_semicolon(self):
+        text = self.build('<script>var path_to_root = "../" /* note */\nrun();</script>')
+        self.assertIn('var path_to_root = "../shared/";', text)
+        self.assertIn('/* note */', text)
+        with self.assertRaisesRegex(assets.AssetError, 'no path_to_root declaration'):
+            self.build('<script>var path_to_root = "../" /* note */ + suffix;</script>')
+
+    def test_folder_link_other_book_guidance(self):
+        with self.assertRaises(assets.AssetError) as refusal:
+            self.build('<script>const path_to_root = "";</script><a href="../gonk/">Gonk Book</a>')
+        self.assertEqual(str(refusal.exception),
+                         "links to the folder '../gonk/' in 'page.html': link directly to a file instead; "
+                         "for a page on another site or Book, use its full https:// address.")
+
     def test_custom_template_in_a_real_build(self):
         mdbook = os.environ.get("MDBOOK", str(Path(sys.executable).parent / "mdbook"))
         template_book = self.base / "template"

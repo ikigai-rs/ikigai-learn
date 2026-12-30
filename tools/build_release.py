@@ -490,11 +490,14 @@ def check_sources(course_dir, manifest, order, books):
                 continue
             done.add(real)
             # book.toml and deck.toml are never copied into a release; the built check reads
-            # what they produce. A page or picture in markup is matched as a reader meets it.
+            # what they produce. Match copied XHTML both whole and as read,
+            # including text split by markup.
             if path.name in ("book.toml", "deck.toml"):
                 continue
             text = read_text(path)
             if text is not None:
+                if path.suffix.lower() == ".xhtml":
+                    texts.append((rel(path, course_dir), text))
                 if path.suffix.lower() in PAGE_SUFFIXES:
                     text = directive.readable(text)
                 texts.append((rel(path, course_dir), text))

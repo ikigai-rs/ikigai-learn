@@ -7,8 +7,9 @@
   It follows literal relative imports in shared scripts and references in XHTML.
   Computed imports can name their targets in `assets`. Calls to methods named `import`
   and bare names in dynamic imports no longer cause missing-file refusals.
-  Shared XHTML receives the same remote-load and answer checks as HTML.
-  Folder links, import maps, and XML stylesheet instructions are refused with guidance.
+  Shared XHTML is checked for remote loads and answer text, including its complete source.
+  Folder links, import maps, and XML stylesheet instructions are refused with guidance,
+  including full HTTPS addresses for pages on another site or Book.
 
 - Chapter links to other chapters or headings outside the unit's range now use the
   book's `published` HTTPS address in `course.toml`. Without it, the build names the
