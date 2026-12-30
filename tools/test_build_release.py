@@ -858,6 +858,17 @@ for value in ('"http://books.example/"', '"https:///"', '"https://[bad"', '"http
         "without credentials, a query or a fragment."), got
 
 
+# Even the published host may only be reached by following a link.
+got = refusal(both(
+    edit_manifest('[unit.intro]', '[book."books/learning"]\npublished = "https://books.example/"\n[unit.intro]'),
+    insert_chapter("## Spacing it out\n",
+                   "[About](../README.md)\n\n![Curve](https://books.example/curve.svg)\n\n")))
+assert got == (
+    "build_release: The unit 'retrieval' builds a page that loads https://books.example/curve.svg "
+    "from another host, and a release must be self-contained: remove that load or use a relative "
+    "path to a file in the book."), got
+
+
 # With hashing disabled the two chapters generate different sidebars called toc.js.
 def unhashed_book(course):
     shutil.rmtree(course)
