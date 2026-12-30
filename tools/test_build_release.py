@@ -797,7 +797,9 @@ with tempfile.TemporaryDirectory() as tmp:
 # sealed check compares each parent as a file, never as text. Here os.path.samefile is made
 # to ignore case, as it does on such a file system.
 with tempfile.TemporaryDirectory() as tmp:
-    course = Path(tmp) / "course"
+    # Resolved: on a Mac the temporary directory is a link (/var to /private/var), and the
+    # fake samefile below compares text.
+    course = Path(tmp).resolve() / "course"
     shutil.copytree(SAMPLE, course)
     real_samefile = os.path.samefile
     os.path.samefile = lambda a, b: str(Path(a)).casefold() == str(Path(b)).casefold()
