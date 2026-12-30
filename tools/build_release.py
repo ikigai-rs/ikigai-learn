@@ -505,6 +505,30 @@ def check_built(root, manifest, order, found):
     check_release_text(root, manifest, order, {u: found[u][0] for u in order})
 
 
+# What the builder and the renderers write, never the author, and may match a short key by
+# chance: unit.toml (versions, the theme's name), mdBook's toc.html and favicon, and the
+# `@from` comments Lectern writes into assembled.md (`slide=1`). A chapter's page is read as
+# its title and its <main>, the chapter's own text; mdBook's markup around it is skipped.
+FROM = re.compile(r"^<!-- @from [^\n]*-->[ \t]*$", re.MULTILINE)
+
+
+def generated(unit_out, path, page):
+    if path == unit_out / "unit.toml":
+        return True
+    if page is not None and path.parent == unit_out / "page":
+        return path.name == "toc.html" or path.name.startswith("favicon")
+    return False
+
+
+def page_text(page):
+    """A chapter page as the key match reads it: its <title> and its <main>."""
+    title = re.search(r"<title>(.*?)</title>", page, re.S | re.I)
+    start = page.find("<main")
+    end = page.find("</main>", start)
+    main = page[start:end + len("</main>")] if 0 <= start < end else page
+    return (title.group(1) if title else "") + "\n" + main
+
+
 def check_release_text(root, manifest, order, keys_of):
     """Refuse a built release whose text files hold a key: each unit's built files and the
     course's copied manifest, against that unit's keys (a taught key aside, and a choice's
@@ -517,17 +541,26 @@ def check_release_text(root, manifest, order, keys_of):
             continue
         spec = manifest["unit"][unit]
         questions = [("", q) for q in built_questions(unit, unit_out, spec)]
+        page = None
+        if spec["kind"] == "mdbook-chapter":
+            page = unit_out / tomllib.loads((unit_out / "unit.toml").read_text("utf-8"))["page"]
         texts = []
         for path in sorted(unit_out.rglob("*")) + manifest_files:
             suffix = path.suffix.lower()
             parts = set(path.relative_to(root).parts[3:-1])
-            if path.is_file() and suffix in TEXT_SUFFIXES | PAGE_SUFFIXES \
-                    and not parts & RENDERER_ASSETS:
-                text = read_text(path)
-                if text is not None:
-                    if suffix in PAGE_SUFFIXES:
-                        text = directive.readable(text)
-                    texts.append((path.relative_to(root).as_posix(), text))
+            if not path.is_file() or suffix not in TEXT_SUFFIXES | PAGE_SUFFIXES \
+                    or parts & RENDERER_ASSETS or generated(unit_out, path, page):
+                continue
+            text = read_text(path)
+            if text is None:
+                continue
+            if path == page:
+                text = page_text(text)
+            elif path == unit_out / "assembled.md":
+                text = FROM.sub("", text)
+            if suffix in PAGE_SUFFIXES:
+                text = directive.readable(text)
+            texts.append((path.relative_to(root).as_posix(), text))
         scan(unit, {q: k for q, k in keys.items() if not k[1]}, questions, texts,
              where_built=True)
 

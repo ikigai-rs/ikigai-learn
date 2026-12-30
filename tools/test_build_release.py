@@ -681,19 +681,26 @@ for name, edit, where in [
         assert not (Path(tmp) / "out").exists()
 
 # What builds: a chapter that shows Markdown fences keeps its later questions (no fence
-# handling over built HTML); an exercise whose key is its own minutes builds (attributes are
-# skipped); a choice key that is an option id builds.
+# handling over built HTML); an exercise whose key is its own minutes, 5, builds in a chapter
+# (attributes are skipped, and so are unit.toml, toc.html and the favicon, which the builder
+# and mdBook write); a key 1 builds in a deck (the @from comments are skipped); a choice key
+# that is an option id builds.
 with tempfile.TemporaryDirectory() as tmp:
     course = Path(tmp) / "course"
     shutil.copytree(SAMPLE, course)
     insert_chapter("## Spacing it out\n",
                    "~~~~markdown\n```\nnot a fence in the page\n~~~~\n\n"
-                   "<!-- @question id=after-fence kind=exercise minutes=9\n"
+                   "<!-- @question id=after-fence kind=exercise minutes=5\n"
                    "prompt: Spread three reviews over a week.\n-->\n\n")(course)
     write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n')(course)
     write("sealed/keys/retrieval.toml",
           '[question.first-habit]\nanswer = "Reading a page twice"\ntaught = true\n'
-          '[question.after-fence]\nanswer = 9\n')(course)
+          '[question.after-fence]\nanswer = 5\n')(course)
+    # Third round, 3: keys that match text the builder generates, never the author: `1` in a
+    # deck (`slide=1` in assembled.md's @from comments).
+    write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n[question.count]\nanswer = 1\n')(course)
+    slide_text("\n<!-- @question id=count kind=short\nprompt: How many slides?\n-->\n",
+               "units/intro/slides/02-plan.md")(course)
     run = subprocess.run([sys.executable, str(HERE / "build_release.py"), str(course), "v1",
                           str(Path(tmp) / "out")], capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
