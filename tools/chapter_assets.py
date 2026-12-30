@@ -56,14 +56,15 @@ LINKS = {"a", "area", "link", "image", "feimage", "use", "script"}
 SVG_URLS = {"fill", "stroke", "filter", "mask", "clip-path"}
 
 
-def module_urls(data):
-    """Literal relative imports, ignoring comments and strings containing examples."""
+def module_urls(data, all_specifiers=False):
+    """Literal imports, ignoring comments and strings containing examples."""
     previous = before = None
     for kind, value in JavascriptLexer().get_tokens(data):
         if kind in Comment or kind in Whitespace:
             continue
         if previous in ("import", "from") or (before, previous) == ("import", "("):
-            if kind in (String.Single, String.Double) and value.startswith(('"./', "'./", '"../', "'../")):
+            if (kind in (String.Single, String.Double) and
+                    (all_specifiers or value.startswith(('"./', "'./", '"../', "'../")))):
                 yield value[1:-1]
         before, previous = previous, value
 
@@ -80,8 +81,9 @@ def srcset(value, relocate):
 class Page(HTMLParser):
     """Edit URLs and link descriptions in place, preserving comments, question lines and inline scripts."""
 
-    def __init__(self, relocate, navigate=None):
+    def __init__(self, relocate, navigate=None, document=None):
         super().__init__()
+        self.document = document
         self.relocate = relocate
         self.navigate = navigate
         self.has_external = False
@@ -90,6 +92,13 @@ class Page(HTMLParser):
         self.svg_depth = 0
         self.module = False
         self.style = False
+
+    def handle_pi(self, data):
+        if data.lower().startswith("xml-stylesheet"):
+            raise AssetError(
+                f"contains an XML stylesheet instruction in {self.document!r}: "
+                "link the stylesheet from the document instead."
+            )
 
     def handle_data(self, data):
         if self.module:
@@ -123,6 +132,10 @@ class Page(HTMLParser):
             self.svg_depth += 1
         if tag == "script":
             attributes = dict(attrs)
+            if (attributes.get("type") or "").strip().lower() == "importmap":
+                raise AssetError(
+                    f"contains an import map in {self.document!r}: use direct module paths instead."
+                )
             self.module = ("src" not in attributes and
                            (attributes.get("type") or "").strip().lower() == "module")
         changes = {}
@@ -185,11 +198,53 @@ class Page(HTMLParser):
 ATTRIBUTE = re.compile(r'''\s+([^\s=/>]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)''')
 
 
-def page_roots(text, root, out):
+class RootScript(HTMLParser):
+    """Find a declaration in script code, never in markup or JavaScript comments."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.lines = [0] + [m.end() for m in re.finditer("\n", text)]
+        self.in_script = False
+        self.match = None
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        script_type = (attributes.get("type") or "").strip().lower()
+        self.in_script = (tag == "script" and "src" not in attributes and
+                          script_type in ("", "module", "text/javascript", "application/javascript"))
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.in_script = False
+
+    def handle_data(self, data):
+        if not self.in_script or self.match:
+            return
+        candidates = list(re.finditer(
+            r'\b(const|let|var)\s+path_to_root\s*=\s*"((?:\.\./)*)"\s*;', data))
+        offset = 0
+        for kind, value in JavascriptLexer().get_tokens(data):
+            end = offset + len(value)
+            if kind not in Comment and kind not in String:
+                for candidate in candidates:
+                    if offset <= candidate.start() < end:
+                        base = self.lines[self.getpos()[0] - 1] + self.getpos()[1]
+                        self.match = (base + candidate.start(), base + candidate.end(),
+                                      candidate[1], candidate[2])
+                        return
+            offset = end
+
+
+def page_roots(text, root, out, page):
     """Keep the pinned renderer's two sidebar lookups relative to the unit."""
-    text = re.sub(r'const path_to_root = "((?:\.\./)*)";',
-                  rf'const mdbook_navigation_root = "\1";\n            const path_to_root = "{root}/";',
-                  text, count=1)
+    found = RootScript(text).match
+    if found is None:
+        raise AssetError(f"has no path_to_root declaration in {page!r}: the page template must contain "
+                         'const, let, or var path_to_root = "../"; (or "" at the book root).')
+    start, end, keyword, navigation = found
+    text = (text[:start] + f'{keyword} mdbook_navigation_root = "{navigation}";\n'
+            f'            {keyword} path_to_root = "{root}/";' + text[end:])
     match = re.search(r'<script src="(?:\.\./)*(toc(?:-[0-9a-f]{8})?\.js)"></script>', text)
     if match:
         script = out / match[1]
@@ -235,6 +290,11 @@ def publish(out, page, local, shared, named, src, navigate):
         target = (document.parent / path).resolve()
         if not target.is_relative_to(out):
             return url
+        if target.is_dir() and not frame:
+            raise AssetError(
+                f"links to the folder {url!r} in {document.relative_to(out).as_posix()!r}: "
+                "link directly to a file instead."
+            )
         if (module and target.is_file()) or (frame and target.is_dir()):
             raise AssetError(
                 f"loads {url!r} in {document.relative_to(out).as_posix()!r}, which "
@@ -260,8 +320,10 @@ def publish(out, page, local, shared, named, src, navigate):
         if folder == local:
             text = document.read_text("utf-8")
             if document == page:
-                text = page_roots(text, relative(shared, destination.parent), out)
-            text = Page(relocate, navigate if document == page else None).render(text)
+                text = page_roots(text, relative(shared, destination.parent), out,
+                                  document.relative_to(out).as_posix())
+            text = Page(relocate, navigate if document == page else None,
+                        document.relative_to(out).as_posix()).render(text)
             destination.write_text(text, "utf-8")
             continue
 
@@ -270,8 +332,20 @@ def publish(out, page, local, shared, named, src, navigate):
         used.add(destination)
         share(document, destination)
         suffix = document.suffix.lower()
-        if suffix in (".html", ".htm", ".svg"):
-            Page(relocate).render(document.read_text("utf-8", errors="replace"))
+        if suffix in (".html", ".htm", ".xhtml", ".svg"):
+            Page(relocate, document=document.relative_to(out).as_posix()).render(
+                document.read_text("utf-8", errors="replace"))
+        elif suffix in (".js", ".mjs"):
+            for url in module_urls(document.read_text("utf-8", errors="replace"),
+                                   all_specifiers=True):
+                target = (document.parent / unquote(urlsplit(url).path)).resolve()
+                if (not url.startswith(("./", "../")) or
+                        not target.is_relative_to(out) or not target.is_file()):
+                    raise AssetError(
+                        f"imports {url!r} in {document.relative_to(out).as_posix()!r}, "
+                        "which the builder cannot find: use a relative path to a file in the book."
+                    )
+                relocate(url)
         elif suffix == ".css":
             css(document.read_text("utf-8", errors="replace"), relocate)
 

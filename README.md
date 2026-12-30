@@ -285,15 +285,21 @@ that directory and files mdBook does not copy as assets. The shared directory pr
 the book's asset layout. In a published chapter, mdBook's `path_to_root` points to this
 shared directory, including the trailing slash, even for a chapter at the book root.
 Use `new URL(path_to_root || "./", document.baseURI)` as the base for named files.
-The sidebar uses a separate `mdbook_navigation_root` to stay in the unit.
+The sidebar uses a separate `mdbook_navigation_root` to stay in the unit. A custom
+`theme/index.hbs` must declare `path_to_root` in a script with `const`, `let` or `var`,
+a double-quoted relative root and a semicolon; the builder refuses a page without it.
 
 A script beside the kernel can use
 `new URL("kernel.wasm", document.currentScript.src)` while it runs, or
 `new URL("kernel.wasm", import.meta.url)` in a module. A bare `fetch("kernel.wasm")`
 would resolve relative to the unit page. The builder refuses literal relative imports
 of existing files in inline module scripts and iframe loads of local directories. Move
-the import into a separate script and name its dependencies in `assets`, or point the
-iframe at a file such as `folder/index.html`. Missing local references that do not identify
+the import into a separate script; literal relative imports in shared scripts are followed.
+The builder refuses import maps and XML stylesheet processing instructions; use direct
+module paths and document stylesheet links instead. A literal shared script import must use a
+relative path to an existing file; list targets of computed imports in `assets`. The builder follows references in shared XHTML.
+It refuses links to local folders: point them and directory frames at a file such as
+`folder/index.html`. Missing local references that do not identify
 a chapter or an omitted heading remain unchanged.
 
 **Six-range measurement.** The `six_ranges` fixture in `tools/test_build_release.py` uses

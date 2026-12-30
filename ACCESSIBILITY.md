@@ -98,7 +98,9 @@ and this file will say what has not been tested.
   A link that leaves the course is named with instructions to move its target or remove
   the link. An unsupported inline import or directory frame names the URL and page and
   asks for a direct file link or a separate script. Each sentence is pinned in
-  `tools/test_build_release.py`.
+  `tools/test_build_release.py`. Missing template root declarations, folder links, import maps,
+  missing shared-module imports, and XML stylesheet instructions name the page or file and
+  explain what to change; `tools/test_chapter_assets.py` checks these refusals.
 - **`tools/install_mdbook.sh`** (run by `tools/install_lectern.sh` unless `MDBOOK` is set): two
   sentences, prefixed `install_mdbook:`. A platform it does not pin ("mdBook 0.5.4 is pinned here
   for x86_64 Linux, ARM Linux and Apple silicon, not {os} {arch}: install mdBook 0.5.4 another

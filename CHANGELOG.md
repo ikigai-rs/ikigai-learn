@@ -2,6 +2,10 @@
 
 ## 0.2.2 (unreleased)
 
+- Chapter templates may declare `path_to_root` with `const`, `let`, or `var`; a missing
+  declaration stops the build. Shared script imports and XHTML references are followed.
+  Folder links, import maps, and XML stylesheet instructions are refused with guidance.
+
 - Chapter links to other chapters or headings outside the unit's range now use the
   book's `published` HTTPS address in `course.toml`. Without it, the build names the
   unit and the first link that needs it. Outbound web links in chapter text have the
