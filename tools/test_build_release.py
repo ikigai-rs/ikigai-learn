@@ -6,6 +6,7 @@ set to the commit installed there:
     LECTERN_COMMIT=<commit> VENV/bin/python tools/test_build_release.py
 """
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -670,6 +671,49 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert resolved.is_relative_to(release.resolve()) and resolved.is_file(), url
         assert ("curve.svg" in page.read_text()) == (u == "spacing")
 
+# Measure a chapter-only release using the same input on both sides of the change.
+# The kernel is a fixed-size stand-in, not a copy of the ikigai Book.
+def six_ranges(course):
+    shutil.copytree(SAMPLE / "books", course / "books")
+    src = course / "books/learning/src"
+    (src / "practice/retrieval.md").write_text("".join(
+        f"# Part {i}\n\n![Recall curve](curve.svg)\n\n" for i in range(6)))
+    (src / "private.txt").write_text("private draft")
+    (src / "kernel.wasm").write_bytes(bytes(1024 * 1024))
+    units = [f"part-{i}" for i in range(6)]
+    manifest = ('format = "urn:iki:learn:manifest:v1"\nname = "six"\n'
+                '[[module]]\nname = "reading"\nunits = ' + json.dumps(units) + '\n')
+    for i, unit in enumerate(units):
+        manifest += (f'[unit.{unit}]\nkind = "mdbook-chapter"\npath = "books/learning"\n'
+                     'chapter = "practice/retrieval.md"\nassets = ["kernel.wasm"]\n'
+                     f'from = "{unit}"\n')
+        if i + 1 < len(units):
+            manifest += f'to = "{units[i + 1]}"\n'
+    (course / "course.toml").write_text(manifest)
+
+
+def snapshot(directory):
+    return {p.relative_to(directory): p.read_bytes() for p in directory.rglob("*") if p.is_file()}
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    six_ranges(course)
+    first, second = Path(tmp) / "first", Path(tmp) / "elsewhere/second"
+    builder.build(course, "v1", first, False)
+    builder.build(course, "v1", second, False)
+    files = snapshot(first)
+    assert files == snapshot(second)
+    for pattern in ("curve.svg", "kernel.wasm", "book-*.js"):
+        assert len(list(first.rglob(pattern))) == 1, pattern
+    assert not list(first.rglob("private.txt"))
+    pages = list(first.rglob("retrieval.html"))
+    assert len(pages) == 6
+    for page in pages:
+        image = re.search(r'<img src="([^"]+)"', page.read_text())[1]
+        assert (page.parent / image).resolve() == next(first.rglob("curve.svg")).resolve()
+    print(f"Six ranges: {sum(map(len, files.values())):,} bytes in two identical builds.")
+
 # One theme for both kinds: a course built with a theme carries that theme's values in the
 # deck (Lectern inlines the theme) and in the chapter (the mapped sheet, last in the cascade).
 sys.path.insert(0, str(HERE))
@@ -759,7 +803,6 @@ with tempfile.TemporaryDirectory() as tmp:
 # The builder's parser (tools/directive.py) and the lift's (question.rs) share one file of
 # vectors, so they refuse the same directives word for word and cannot drift.
 import directive  # noqa: E402
-import json  # noqa: E402
 
 vectors = json.loads((HERE.parent / "docs" / "directive-vectors.json").read_text())
 for case in vectors["refused"]:
