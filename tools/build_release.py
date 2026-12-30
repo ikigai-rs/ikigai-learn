@@ -725,11 +725,14 @@ def build(course_dir, release, out_dir, pdf):
     theme = manifest.get("theme", DEFAULT_THEME)
     books = {}
     published = {}
+    linked = {}
+    leads = set()
     for unit in order:
         spec = manifest["unit"][unit]
         where = spec["path"]
         if spec["kind"] == "mdbook-chapter":
             published[unit] = chapter.published_address(unit, manifest, where)
+            linked[unit] = chapter.linked_addresses(unit, manifest, where)
             books[unit] = chapter.check_book(unit, spec, course_dir, where, read_toml)
         else:
             check_deck(unit, course_dir / where, where, theme)
@@ -761,7 +764,7 @@ def build(course_dir, release, out_dir, pdf):
                 book_assets = shared.setdefault(books[unit][0].resolve(), assets / unit)
                 page, source, used[unit] = chapter.build_chapter(
                     unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit],
-                    book_assets, published[unit])
+                    book_assets, published[unit], linked[unit], leads)
                 (unit_out / "unit.toml").write_text(
                     chapter.unit_toml(spec, theme, page, source), "utf-8")
                 check_self_contained(unit, unit_out, used[unit])
@@ -793,6 +796,12 @@ def build(course_dir, release, out_dir, pdf):
                     shutil.rmtree(target)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(built), str(target))
+    if leads:
+        # No request is made: the author checks that each page exists.
+        print("build_release: chapter links lead to these pages beside the book, "
+              "which the builder did not check; open each to see that it exists:")
+        for address in sorted(leads):
+            print(f"  {address}")
 
 
 def main(argv):
