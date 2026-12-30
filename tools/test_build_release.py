@@ -930,6 +930,19 @@ for name, text in [
             "set taught = true for the question in sealed/keys/intro.toml."), (name, got)
         assert not (Path(tmp) / "out").exists()
 
+# Fourth round, 4: the builder refuses the directive mistakes the shared vectors pin, in a
+# deck and in a chapter, naming the source file and line.
+for edit, where in [
+    (slide_text("\n<!--- @key why-test: b\n-->\n"), "units/intro/slides/01-welcome.md"),
+    (slide_text("\n<!-- a note\n@key why-test: b\n-->\n"), "units/intro/slides/01-welcome.md"),
+    (slide_text("\n> <!--\n> @key why-test: b\n> -->\n"), "units/intro/slides/01-welcome.md"),
+    (insert_chapter("## Spacing it out\n", "<!-- @questions id=x kind=short\nprompt: P\n-->\n\n"),
+     CHAPTER),
+    (insert_chapter("## Spacing it out\n", "<!-- @answer x: made-up -->\n\n"), CHAPTER),
+]:
+    got = refusal(edit)
+    assert where in got and "line" in got, got
+
 # The contrast arithmetic, against values WCAG's own examples give.
 assert round(chapter.ratio(chapter.parse_color("#000"), chapter.parse_color("#fff")), 2) == 21.0
 assert round(chapter.ratio(chapter.parse_color("#767676"), chapter.parse_color("#fff")), 2) == 4.54

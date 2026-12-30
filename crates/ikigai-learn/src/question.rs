@@ -145,41 +145,73 @@ const KEY_IN_SOURCE: &str = "a `@key` directive puts an answer key in the unit's
      every renderer reads: remove it and put the key in the unit's file under the course's \
      sealed path.";
 
+/// The kind of a word after `@`: `Some("question")` for `@question` and its misspellings
+/// (`@Question`, `@questions`), `Some("key")` for a word that would put a key in the source
+/// (`@key`, `@keys`, `@answer`, `@key-q1`, `@key_q1`), or `None` (`@keyboard`).
+fn directive_word(word: &str) -> Option<&'static str> {
+    let w = word.to_ascii_lowercase();
+    if w == "question" || w == "questions" {
+        Some("question")
+    } else if ["key", "keys", "answer"].contains(&w.as_str())
+        || w.starts_with("key-")
+        || w.starts_with("key_")
+    {
+        Some("key")
+    } else {
+        None
+    }
+}
+
+/// A directive's opening, as [`opening`] finds it.
+struct Opening<'a> {
+    at: usize,
+    word: &'a str,
+    line: usize,
+    after: &'a str,
+    late: bool,
+}
+
 /// Where a directive opens in `lines[i]`, at or after byte `from`: the byte offset of `<!--`,
-/// the word as written, the index of the word's line, and what follows the word. The word is
-/// `@` then letters, digits, `-` and `_`, ending at anything else, and is `question`, `key`
-/// or `keys` in any case: `@key:` and `@key=` are `@key`, and `@keyboard` is no directive.
-/// `<!--` and the word may sit on different lines, with only blank lines between them.
-fn opening<'a>(
-    lines: &[&'a str],
-    i: usize,
-    from: usize,
-) -> Option<(usize, &'a str, usize, &'a str)> {
+/// the word as written, the index of the word's line, what follows the word, and whether
+/// other text came first in the comment. The word is `@` then letters, digits, `-` and `_`,
+/// ending at anything else, and is a [`directive_word`]: `@key:` and `@key=` are `@key`, and
+/// `@keyboard` is no directive. The word may open any line of the comment; extra dashes after
+/// `<!--` (`<!---`) and a quote's `>` before the word are skipped.
+fn opening<'a>(lines: &[&'a str], i: usize, from: usize) -> Option<Opening<'a>> {
     let line = lines[i];
     let mut from = from;
     while let Some(at) = line.get(from..).and_then(|l| l.find("<!--")) {
         let start = from + at;
-        let mut rest = &line[start + 4..];
-        let mut k = i;
-        if rest.trim().is_empty() {
-            k = i + 1;
-            while k < lines.len() && lines[k].trim().is_empty() {
-                k += 1;
+        let mut seg = line[start + 4..].trim_start_matches('-');
+        let (mut k, mut late) = (i, false);
+        // `<!-->`, `<!--->` and `<!---->` are comments already closed.
+        while !(k == i && seg.starts_with('>')) {
+            let rest = seg.trim_start_matches([' ', '\t', '>']);
+            if let Some(after_at) = rest.strip_prefix('@') {
+                let n = after_at
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .unwrap_or(after_at.len());
+                let word = &after_at[..n];
+                if directive_word(word).is_some() {
+                    return Some(Opening {
+                        at: start,
+                        word,
+                        line: k,
+                        after: &after_at[n..],
+                        late,
+                    });
+                }
             }
-            rest = lines.get(k).copied().unwrap_or("");
-        }
-        let rest = rest.trim_start();
-        if let Some(after_at) = rest.strip_prefix('@') {
-            let n = after_at
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-                .unwrap_or(after_at.len());
-            let word = &after_at[..n];
-            if ["question", "key", "keys"]
-                .iter()
-                .any(|w| word.eq_ignore_ascii_case(w))
-            {
-                return Some((start, word, k, &after_at[n..]));
+            let end = seg.find("-->");
+            let text = end.map_or(seg, |e| &seg[..e]);
+            if !text.trim_matches([' ', '\t', '>']).is_empty() {
+                late = true;
             }
+            if end.is_some() || k + 1 >= lines.len() {
+                break;
+            }
+            k += 1;
+            seg = lines[k];
         }
         from = start + 4;
     }
@@ -224,17 +256,24 @@ fn raw_directives<'a>(
             if inside {
                 // A key is a key in a code example too.
                 let mut from = 0;
-                while let Some((at, word, _, _)) = opening(&lines, i, from) {
-                    if !word.eq_ignore_ascii_case("question") {
+                while let Some(found) = opening(&lines, i, from) {
+                    if directive_word(found.word) == Some("key") {
                         return Err(refuse(i + 1, KEY_IN_SOURCE));
                     }
-                    from = at + 4;
+                    from = found.at + 4;
                 }
                 i += 1;
                 continue;
             }
         }
-        let Some((at, word, k, after)) = opening(&lines, i, 0) else {
+        let Some(Opening {
+            at,
+            word,
+            line: k,
+            after,
+            late,
+        }) = opening(&lines, i, 0)
+        else {
             i += 1;
             continue;
         };
@@ -246,13 +285,27 @@ fn raw_directives<'a>(
                  with no text, indent or list marker before it.",
             ));
         }
-        if !word.eq_ignore_ascii_case("question") {
+        if directive_word(word) == Some("key") {
             return Err(refuse(start, KEY_IN_SOURCE));
+        }
+        if word.eq_ignore_ascii_case("questions") {
+            return Err(refuse(
+                start,
+                "write the directive as `@question`, singular: one directive declares one \
+                 question.",
+            ));
         }
         if word != "question" {
             return Err(refuse(
                 start,
                 "write the directive as `@question`, in lowercase.",
+            ));
+        }
+        if late {
+            return Err(refuse(
+                start,
+                "`@question` must open its comment: put it right after `<!--`, as \
+                 `<!-- @question id=… kind=… -->`, and a note in a comment of its own.",
             ));
         }
         i = k;

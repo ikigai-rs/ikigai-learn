@@ -14,29 +14,45 @@ KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A directive's word: `@`, then letters, digits, `-` and `_`, ending at anything else, so
 # `@key:`, `@key=` and `@key-->` are `@key`, and `@keyboard` is another word, no directive.
 WORD = re.compile(r"@([A-Za-z0-9_-]+)")
-WORDS = ("question", "key", "keys")
 # The names of a field that would hold a key.
 KEY_FIELDS = ("answer", "key", "correct", "solution")
 
 
+def directive_word(word):
+    """The kind of a word after `@`: "question" for `@question` and its misspellings
+    (`@Question`, `@questions`), "key" for a word that would put a key in the source (`@key`,
+    `@keys`, `@answer`, `@key-q1`, `@key_q1`), or None (`@keyboard`)."""
+    w = word.lower()
+    if w in ("question", "questions"):
+        return "question"
+    if w in ("key", "keys", "answer") or w.startswith(("key-", "key_")):
+        return "key"
+    return None
+
+
 def opening(lines, i, start=0):
     """(offset of `<!--` in lines[i], the word as written, index of the word's line, what
-    follows the word) for the first `<!--` at or after start in lines[i] whose comment begins
-    `@question`, `@key` or `@keys`, in any case. `<!--` and the word may sit on different
-    lines, with only blank lines between them."""
+    follows the word, whether other text came first) for the first `<!--` at or after start
+    in lines[i] whose comment holds a directive word (directive_word) at the start of any of
+    its lines. Extra dashes after `<!--` (`<!---`) and a quote's `>` before the word are
+    skipped."""
     line = lines[i]
     at = line.find("<!--", start)
     while at >= 0:
-        rest, k = line[at + 4:], i
-        if not rest.strip():
-            k = i + 1
-            while k < len(lines) and not lines[k].strip():
-                k += 1
-            rest = lines[k] if k < len(lines) else ""
-        rest = rest.lstrip()
-        m = WORD.match(rest)
-        if m and m.group(1).lower() in WORDS:
-            return at, m.group(1), k, rest[m.end():]
+        seg, k, late = line[at + 4:].lstrip("-"), i, False
+        # `<!-->`, `<!--->` and `<!---->` are comments already closed.
+        while not (k == i and seg.startswith(">")):
+            rest = seg.lstrip(" \t>")
+            m = WORD.match(rest)
+            if m and directive_word(m.group(1)):
+                return at, m.group(1), k, rest[m.end():], late
+            end = seg.find("-->")
+            if (seg if end < 0 else seg[:end]).strip(" \t>"):
+                late = True
+            if end >= 0 or k + 1 >= len(lines):
+                break
+            k += 1
+            seg = lines[k]
         at = line.find("<!--", at + 4)
     return None
 
@@ -93,7 +109,7 @@ def raw_directives(unit, text, fences=True):
                 # A key is a key in a code example too.
                 found = opening(lines, i)
                 while found:
-                    if found[1].lower() != "question":
+                    if directive_word(found[1]) == "key":
                         refuse(i + 1, KEY_IN_SOURCE)
                     found = opening(lines, i, found[0] + 4)
                 i += 1
@@ -102,15 +118,22 @@ def raw_directives(unit, text, fences=True):
         if not found:
             i += 1
             continue
-        at, word, k, after = found
+        at, word, k, after, late = found
         start = i + 1
         if at != 0:
             refuse(start, "a directive must start its own line: put `<!--` at the start of the "
                           "line, with no text, indent or list marker before it.")
-        if word.lower() != "question":
+        if directive_word(word) == "key":
             refuse(start, KEY_IN_SOURCE)
+        if word.lower() == "questions":
+            refuse(start, "write the directive as `@question`, singular: one directive "
+                          "declares one question.")
         if word != "question":
             refuse(start, "write the directive as `@question`, in lowercase.")
+        if late:
+            refuse(start, "`@question` must open its comment: put it right after `<!--`, as "
+                          "`<!-- @question id=… kind=… -->`, and a note in a comment of its "
+                          "own.")
         i = k
         fields = []
         if "-->" in after:
