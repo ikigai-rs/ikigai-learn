@@ -362,7 +362,7 @@ def publish(out, page, local, shared, named, src, navigate):
         used.add(destination)
         share(document, destination)
         suffix = document.suffix.lower()
-        if suffix in (".html", ".htm", ".xhtml", ".svg"):
+        if suffix in (".html", ".htm", ".xhtml", ".xht", ".svg"):
             Page(relocate, document=document.relative_to(out).as_posix()).render(
                 document.read_text("utf-8", errors="replace"))
         elif suffix in (".js", ".mjs"):

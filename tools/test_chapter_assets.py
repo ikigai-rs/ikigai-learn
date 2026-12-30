@@ -148,6 +148,14 @@ class ChapterAssets(unittest.TestCase):
         self.build('<script>const path_to_root = "";</script><iframe src="doc.xhtml"></iframe>', {'doc.xhtml': '<html><img src="image.png"/></html>', 'image.png': 'image'})
         self.assertTrue((self.shared / 'image.png').is_file())
 
+    def test_xht_read_as_xhtml(self):
+        # Ledger #5507: an .xht page is followed and checked as an .xhtml page is.
+        self.build('<script>const path_to_root = "";</script><iframe src="doc.xht"></iframe>',
+                   {'doc.xht': '<html><img src="picture.png"/></html>', 'picture.png': 'image'})
+        self.assertTrue((self.shared / 'picture.png').is_file())
+        with self.assertRaisesRegex(assets.AssetError, "XML stylesheet instruction.*sheet.xht"):
+            self.build('<script>const path_to_root = "";</script><iframe src="sheet.xht"></iframe>',
+                       {'sheet.xht': '<?xml-stylesheet href="style.css"?><html/>', 'style.css': ''})
 
     def test_shared_xhtml_checks(self):
         course = self.base / "course"
@@ -156,17 +164,22 @@ class ChapterAssets(unittest.TestCase):
         chapter = source / "retrieval.md"
         chapter.write_text(chapter.read_text().replace(
             "## Spacing it out", '## Spacing it out\n\n<iframe src="q.xhtml"></iframe>\n'))
-        for content, message in (
+        cases = (
             ('<img src="https://e.org/p.png"/>', "loads https://e.org/p.png from another host"),
             ("<p>A made-up sample list: two, <b>five</b> and eleven days.</p>",
              "key of question 'plan-reviews'"),
-        ):
-            with self.subTest(content=content):
-                (source / "q.xhtml").write_text(content)
-                release = self.base / ("image" if "img" in content else "text")
-                with self.assertRaisesRegex(builder.Refusal, message):
-                    builder.build(course, "v1", release, False)
-                self.assertFalse(release.exists())
+        )
+        page = chapter.read_text()
+        for suffix in ("xhtml", "xht"):
+            chapter.write_text(page.replace('"q.xhtml"', f'"q.{suffix}"'))
+            for content, message in cases:
+                with self.subTest(content=content, suffix=suffix):
+                    (source / f"q.{suffix}").write_text(content)
+                    release = self.base / (("image" if "img" in content else "text") + suffix)
+                    with self.assertRaisesRegex(builder.Refusal, message):
+                        builder.build(course, "v1", release, False)
+                    self.assertFalse(release.exists())
+            (source / f"q.{suffix}").unlink()
 
     def test_shared_page_key_forms(self):
         course = self.base / "course"
@@ -185,6 +198,19 @@ class ChapterAssets(unittest.TestCase):
             ("xhtml", "<?note purple heron?>"),
             ("xhtml", '<p data-note="purple heron">text</p>'),
             ("xhtml", "<p>purple <b>heron</b></p>"),
+            # Ledger #5507: an inline script and a data- attribute in HTML, a comment splitting
+            # the key in XHTML, a CDATA holding a < before a split key, and an .xht page.
+            ("html", '<script>var k="purple heron"</script>'),
+            ("html", '<p data-k="purple heron">text</p>'),
+            ("htm", "<script type='module'>const k = 'purple heron';</script>"),
+            ("html", '<p class="x"data-k="purple heron">text</p>'),
+            ("html", """<button onclick="show('purple heron')">text</button>"""),
+            ("html", '<!-- <script>var k = "purple heron"</script> -->'),
+            ("html", '<script>var k = "<!-- purple heron -->"</script>'),
+            ("xhtml", "<p>purple <!-- x -->heron</p>"),
+            ("xhtml", "<p><![CDATA[a < b]]> purple <b>heron</b></p>"),
+            ("xht", "<p>purple <b>heron</b></p>"),
+            ("xht", "<p>purple <!-- x -->heron</p>"),
         )
         for index, (suffix, content) in enumerate(forms):
             with self.subTest(suffix=suffix, content=content):
@@ -197,6 +223,32 @@ class ChapterAssets(unittest.TestCase):
                     builder.build(course, "v1", release, False)
                 self.assertFalse(release.exists())
                 (source / filename).unlink()
+
+    def test_short_key_beside_html_markup(self):
+        # A key `5` builds beside a shared HTML page whose markup holds 5, and its scripts and
+        # data- attributes do not: only their values are read.
+        course = self.base / "course"
+        shutil.copytree(Path(__file__).resolve().parent.parent / "sample/course", course)
+        key = course / "sealed/keys/spacing.toml"
+        key.write_text(key.read_text().replace(
+            '"A made-up sample list: two, five and eleven days."', '"5"'))
+        source = course / "books/learning/src/practice"
+        chapter = source / "retrieval.md"
+        chapter.write_text(chapter.read_text().replace(
+            "## Spacing it out", '## Spacing it out\n\n<iframe src="q.html"></iframe>\n'))
+        (source / "q.html").write_text(
+            '<table border="5" width="5%"><tr><td colspan="5" data-k="ok">text</td></tr></table>'
+            '<svg viewBox="0 0 5 5"><rect x="5" y="5"/></svg>'
+            '<script src="x5.js"></script><script>var k = "ok";</script>')
+        (source / "x5.js").write_text("")
+        builder.build(course, "v1", self.base / "release", False)
+        for content in ('<script>var n = 5;</script>', '<p data-n="5">text</p>'):
+            with self.subTest(content=content):
+                (source / "q.html").write_text(content)
+                release = self.base / f"refused-{len(content)}"
+                with self.assertRaisesRegex(builder.Refusal, "key of question 'plan-reviews'"):
+                    builder.build(course, "v1", release, False)
+                self.assertFalse(release.exists())
 
     def test_readable_xhtml(self):
         import directive

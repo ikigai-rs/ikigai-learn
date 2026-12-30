@@ -211,7 +211,9 @@ SEALED = SEALED_ROOT / "keys"
 # and plain text whole. Scripts and style sheets the renderers ship (reveal.js, mdBook's own)
 # are not text a reader reads, nor are their own asset folders (Lectern's slides/assets/,
 # mdBook's fonts/ and css/); the source check reads a book's own files whole.
-PAGE_SUFFIXES = {".html", ".htm", ".xhtml", ".svg", ".xml"}
+PAGE_SUFFIXES = {".html", ".htm", ".xhtml", ".xht", ".svg", ".xml"}
+XHTML_SUFFIXES = {".xhtml", ".xht"}
+HTML_SUFFIXES = {".html", ".htm"}
 TEXT_SUFFIXES = {".md", ".markdown", ".json", ".toml", ".txt", ".csv", ".yaml", ".yml"}
 RENDERER_ASSETS = {"assets", "fonts", "css"}
 
@@ -499,17 +501,24 @@ def check_sources(course_dir, manifest, order, books):
                 continue
             done.add(real)
             # book.toml and deck.toml are never copied into a release; the built check reads
-            # what they produce. Match copied XHTML both whole and as read,
-            # including text split by markup.
+            # what they produce. Copied XHTML (.xhtml, .xht) is matched whole, whole with its
+            # comments removed, and as read, including text split by markup. HTML is matched
+            # as read and by the values of its inline scripts, data- attributes and event handlers,
+            # never its markup, so a short key does not match a tag's number. An SVG is matched as read
+            # only: a short key would match a coordinate.
             if path.name in ("book.toml", "deck.toml"):
                 continue
             text = read_text(path)
-            if text is not None:
-                if path.suffix.lower() == ".xhtml":
-                    texts.append((rel(path, course_dir), text))
-                if path.suffix.lower() in PAGE_SUFFIXES:
-                    text = directive.readable(text)
-                texts.append((rel(path, course_dir), text))
+            if text is None:
+                continue
+            name, suffix = rel(path, course_dir), path.suffix.lower()
+            if suffix in XHTML_SUFFIXES:
+                texts += [(name, text), (name, directive.without_comments(text))]
+            if suffix in XHTML_SUFFIXES | HTML_SUFFIXES:
+                texts.append((name, directive.readable(directive.without_comments(text))))
+            if suffix in HTML_SUFFIXES:
+                texts += [(name, value) for value in directive.author_values(text)]
+            texts.append((name, directive.readable(text) if suffix in PAGE_SUFFIXES else text))
         scan_sources(unit, keys, questions, texts)
         found[unit] = (keys, questions)
     check_stray_keys(course_dir)
@@ -696,7 +705,7 @@ def run(cmd, env, unit):
 def check_self_contained(unit, unit_dir, assets=()):
     """Refuse a built page that loads anything from another host."""
     for page in sorted(unit_dir.rglob("*")) + sorted(assets):
-        if not page.is_file() or page.suffix.lower() not in (".html", ".htm", ".xhtml", ".css", ".js", ".mjs", ".svg"):
+        if not page.is_file() or page.suffix.lower() not in (".html", ".htm", ".xhtml", ".xht", ".css", ".js", ".mjs", ".svg"):
             continue
         found = REMOTE.search(page.read_text("utf-8", errors="replace"))
         if found:

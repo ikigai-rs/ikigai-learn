@@ -101,7 +101,9 @@ and this file will say what has not been tested.
   `tools/test_build_release.py`. Missing template root declarations, folder links, import maps,
   missing shared-module imports, and XML stylesheet instructions name the page or file and
   explain what to change. `tools/test_chapter_assets.py` checks these refusals and the
-  remote-load and answer refusals for shared XHTML. A remote script import uses the
+  remote-load and answer refusals for shared XHTML and `.xht` pages, and the answer refusal
+  for a key in a shared HTML page's inline script, `data-` attribute or event handler, which reuse the
+  existing sentences word for word (ledger #5507 adds no new text). A remote script import uses the
   same remote-load sentence. A parent folder link at the book root gets the same
   direct-file guidance as other folder links, and tells authors to use a full HTTPS address
   for a page on another site or Book.
