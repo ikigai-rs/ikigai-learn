@@ -804,17 +804,21 @@ with tempfile.TemporaryDirectory() as tmp:
         "[Elsewhere](https://elsewhere.example/page.html)\n")
     (src / "README.md").write_text(
         "# About\n\n[Practice](practice/retrieval.md#practice)\n\n"
-        '<a href="practice/retrieval.html?x=1&amp;y=2#practice">Again</a>\n')
+        '<span id="detail">More practice</span> '
+        '<a aria-describedby="detail" href="practice/retrieval.html?x=1&amp;y=2#practice">Again</a>\n')
     builder.build(course, "v1", Path(tmp) / "out", False)
     release = Path(tmp) / "out/v1"
     nested = release / "unit/nested/page/practice/retrieval.html"
     html = nested.read_text()
     assert 'href="https://books.example/read/v1/index.html#about"' in html, html.split("<main>")[1][:400]
     assert 'href="https://elsewhere.example/page.html"' in html
+    assert html.count('aria-describedby="learn-leaves-course"') == 2
+    assert html.count('<span hidden id="learn-leaves-course">Leaves this course.</span>') == 1
     notes = re.search(r'href="([^"]+notes.html)#tip"', html)[1]
     assert (nested.parent / notes).resolve() == (release / "assets/scripts/nested/practice/notes.html").resolve()
     assert (nested.parent / notes).is_file()
     root = (release / "unit/root/page/index.html").read_text()
+    assert 'aria-describedby="detail learn-leaves-course"' in root
     for suffix in ("#practice", "?x=1&amp;y=2#practice"):
         assert f'href="https://books.example/read/v1/practice/retrieval.html{suffix}"' in root
 
@@ -837,6 +841,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert f'href="https://books.example/read/index.html#{heading}"' in html
     assert 'href="#middle"' in html and 'href="#note"' in html
     assert "Omitted" not in html
+    assert html.count('aria-describedby="learn-leaves-course"') == 2
+    assert 'href="#middle" aria-describedby' not in html
 
 
 # The first unresolved navigation in the retained text wins, in reading order.

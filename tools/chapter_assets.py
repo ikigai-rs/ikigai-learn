@@ -78,12 +78,13 @@ def srcset(value, relocate):
 
 
 class Page(HTMLParser):
-    """Change only URL attributes, preserving comments, question lines and inline scripts."""
+    """Edit URLs and link descriptions in place, preserving comments, question lines and inline scripts."""
 
     def __init__(self, relocate, navigate=None):
         super().__init__()
         self.relocate = relocate
         self.navigate = navigate
+        self.has_external = False
         self.in_main = False
         self.edits = []
         self.svg_depth = 0
@@ -101,6 +102,10 @@ class Page(HTMLParser):
                 self.edits.append((start, start + len(data), new))
 
     def handle_endtag(self, tag):
+        if tag == "body" and self.has_external:
+            start = self.lines[self.getpos()[0] - 1] + self.getpos()[1]
+            notice = f'<span hidden id="{self.notice_id}">Leaves this course.</span>'
+            self.edits.append((start, start, notice))
         if tag == "main":
             self.in_main = False
         if tag == "svg" and self.svg_depth:
@@ -121,6 +126,7 @@ class Page(HTMLParser):
             self.module = ("src" not in attributes and
                            (attributes.get("type") or "").strip().lower() == "module")
         changes = {}
+        external = False
         for name, value in attrs:
             if not value:
                 continue
@@ -128,6 +134,7 @@ class Page(HTMLParser):
                     or (tag, name) in (("object", "data"), ("video", "poster"))):
                 if self.in_main and self.navigate and tag in ("a", "area") and name in ("href", "xlink:href"):
                     new = self.navigate(value)
+                    external = bool(re.match(r"^(?:https?:)?//", new.strip(), re.I))
                     if new != value:
                         changes[name] = new
                         continue
@@ -141,10 +148,19 @@ class Page(HTMLParser):
                 continue
             if new != value:
                 changes[name] = new
-        if not changes:
+        # Preserve the author's accessible name and any existing description.
+        if external:
+            self.has_external = True
+            description = dict(attrs).get("aria-describedby")
+            if description is not None:
+                changes["aria-describedby"] = (description + " " + self.notice_id).strip()
+        if not changes and not external:
             return
         raw = self.get_starttag_text()
         start = self.lines[self.getpos()[0] - 1] + self.getpos()[1]
+        if external and "aria-describedby" not in changes:
+            at = start + 1 + len(tag)
+            self.edits.append((at, at, f' aria-describedby="{self.notice_id}"'))
         for match in ATTRIBUTE.finditer(raw):
             name = match[1].lower()
             if name in changes:
@@ -153,6 +169,9 @@ class Page(HTMLParser):
 
     def render(self, text):
         self.lines = [0] + [m.end() for m in re.finditer("\n", text)]
+        self.notice_id = "learn-leaves-course"
+        while self.notice_id in text:
+            self.notice_id += "-link"
         self.feed(text)
         self.close()
         parts = []
