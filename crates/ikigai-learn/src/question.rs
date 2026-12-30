@@ -162,6 +162,13 @@ fn directive_word(word: &str) -> Option<&'static str> {
     }
 }
 
+/// What may stand between `<!--` or a line's start and the word: a quote's `>`, every Unicode
+/// space (a no-break space is Option-Space on a Mac) and the zero-width characters that text
+/// copied from a page carries.
+fn blank(c: char) -> bool {
+    c == '>' || c.is_whitespace() || matches!(c, '\u{200B}' | '\u{2060}' | '\u{FEFF}')
+}
+
 /// A directive's opening, as [`opening`] finds it.
 struct Opening<'a> {
     at: usize,
@@ -176,7 +183,7 @@ struct Opening<'a> {
 /// other text came first in the comment. The word is `@` then letters, digits, `-` and `_`,
 /// ending at anything else, and is a [`directive_word`]: `@key:` and `@key=` are `@key`, and
 /// `@keyboard` is no directive. The word may open any line of the comment; extra dashes after
-/// `<!--` (`<!---`) and a quote's `>` before the word are skipped.
+/// `<!--` (`<!---`) and anything [`blank`] before the word are skipped.
 fn opening<'a>(lines: &[&'a str], i: usize, from: usize) -> Option<Opening<'a>> {
     let line = lines[i];
     let mut from = from;
@@ -186,7 +193,7 @@ fn opening<'a>(lines: &[&'a str], i: usize, from: usize) -> Option<Opening<'a>> 
         let (mut k, mut late) = (i, false);
         // `<!-->`, `<!--->` and `<!---->` are comments already closed.
         while !(k == i && seg.starts_with('>')) {
-            let rest = seg.trim_start_matches([' ', '\t', '>']);
+            let rest = seg.trim_start_matches(blank);
             if let Some(after_at) = rest.strip_prefix('@') {
                 let n = after_at
                     .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
@@ -204,7 +211,7 @@ fn opening<'a>(lines: &[&'a str], i: usize, from: usize) -> Option<Opening<'a>> 
             }
             let end = seg.find("-->");
             let text = end.map_or(seg, |e| &seg[..e]);
-            if !text.trim_matches([' ', '\t', '>']).is_empty() {
+            if !text.trim_matches(blank).is_empty() {
                 late = true;
             }
             if end.is_some() || k + 1 >= lines.len() {

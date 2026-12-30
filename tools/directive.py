@@ -14,6 +14,11 @@ KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A directive's word: `@`, then letters, digits, `-` and `_`, ending at anything else, so
 # `@key:`, `@key=` and `@key-->` are `@key`, and `@keyboard` is another word, no directive.
 WORD = re.compile(r"@([A-Za-z0-9_-]+)")
+# What may stand between `<!--` or a line's start and the word: a quote's `>`, every Unicode
+# space (a no-break space is Option-Space on a Mac) and the zero-width characters that text
+# copied from a page carries. Listed, so both parsers skip the same ones.
+BLANK = (">\t\n\x0b\x0c\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008"
+         "\u2009\u200a\u2028\u2029\u202f\u205f\u3000\u200b\u2060\ufeff")
 # The names of a field that would hold a key.
 KEY_FIELDS = ("answer", "key", "correct", "solution")
 
@@ -34,7 +39,7 @@ def opening(lines, i, start=0):
     """(offset of `<!--` in lines[i], the word as written, index of the word's line, what
     follows the word, whether other text came first) for the first `<!--` at or after start
     in lines[i] whose comment holds a directive word (directive_word) at the start of any of
-    its lines. Extra dashes after `<!--` (`<!---`) and a quote's `>` before the word are
+    its lines. Extra dashes after `<!--` (`<!---`) and any BLANK before the word are
     skipped."""
     line = lines[i]
     at = line.find("<!--", start)
@@ -42,12 +47,12 @@ def opening(lines, i, start=0):
         seg, k, late = line[at + 4:].lstrip("-"), i, False
         # `<!-->`, `<!--->` and `<!---->` are comments already closed.
         while not (k == i and seg.startswith(">")):
-            rest = seg.lstrip(" \t>")
+            rest = seg.lstrip(BLANK)
             m = WORD.match(rest)
             if m and directive_word(m.group(1)):
                 return at, m.group(1), k, rest[m.end():], late
             end = seg.find("-->")
-            if (seg if end < 0 else seg[:end]).strip(" \t>"):
+            if (seg if end < 0 else seg[:end]).strip(BLANK):
                 late = True
             if end >= 0 or k + 1 >= len(lines):
                 break

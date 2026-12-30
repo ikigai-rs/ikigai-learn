@@ -335,7 +335,8 @@ field     = "prompt:" text              ; required, once
   them. The word after `@` ends at anything but a letter, a digit, `-` or `_`, so `@key:`,
   `@key=` and `@question:` are read as `@key` and `@question`. `@question` is written in
   lowercase; `@Question` and `@questions` are refused, and `@keyboard` is no directive.
-  Extra dashes after `<!--` (`<!---`) and a quote's `>` are skipped, and the word is looked
+  Extra dashes after `<!--` (`<!---`), a quote's `>` and any space before the word (a no-break
+  or zero-width one too) are skipped, and the word is looked
   for at the start of every line of a comment: `@key`, `@keys`, `@answer`, `@key-q1` and
   `@key_q1` there are refused as a key in the source, and a `@question` after a note in its
   comment is refused, since it must open its comment. A directive never

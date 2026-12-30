@@ -289,6 +289,26 @@
    "name": "a note, then a quoted @key in a fence",
    "text": "```\n<!-- a note\n> @key q: made-up\n-->\n```",
    "refusal": "Unit `intro`, line 2: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@key after a no-break space",
+   "text": "<!--\u00a0@key q made-up -->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@key after a form feed",
+   "text": "<!--\f@key q made-up -->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@key after a zero-width space, on the next line",
+   "text": "<!--\n\u200b@key q made-up\n-->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@key after a no-break space in a fenced example",
+   "text": "```\n<!--\u00a0@key q made-up -->\n```",
+   "refusal": "Unit `intro`, line 2: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
   }
  ],
  "accepted": [
@@ -343,6 +363,13 @@
   {
    "name": "three dashes before @question",
    "text": "<!--- @question id=q kind=short\nprompt: P\n-->",
+   "ids": [
+    "q"
+   ]
+  },
+  {
+   "name": "@question after a no-break space",
+   "text": "<!--\u00a0@question id=q kind=short\nprompt: P\n-->",
    "ids": [
     "q"
    ]
