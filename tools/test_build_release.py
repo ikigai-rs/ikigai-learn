@@ -737,6 +737,20 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert (page.parent / url).resolve() == (loader.parent / "practice" / name).resolve()
                 assert (page.parent / url).is_file()
 
+# Decks keep their own renderer assets and need no shared chapter directory.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE / "units", course / "units")
+    manifest = course / "course.toml"
+    manifest.write_text('format = "urn:iki:learn:manifest:v1"\nname = "decks"\n'
+                        '[[module]]\nname = "start"\nunits = ["intro"]\n'
+                        '[unit.intro]\nkind = "lectern-deck"\npath = "units/intro"\n')
+    out = Path(tmp) / "out"
+    builder.build(course, "v1", out, False)
+    assert (out / "v1/unit/intro/slides/index.html").is_file()
+    assert not (out / "v1/assets/decks").exists()
+
+
 # Reproduce the Book's run.js lookup at both depths in the same release.
 def script_book(course):
     shutil.copytree(SAMPLE / "books", course / "books")

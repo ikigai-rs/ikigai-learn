@@ -727,7 +727,6 @@ def build(course_dir, release, out_dir, pdf):
         # An empty user config, so nothing outside the tag changes the build.
         env = dict(os.environ, XDG_CONFIG_HOME=str(scratch / "config"), HOME=str(scratch))
         assets = root / "assets" / manifest["name"]
-        assets.mkdir(parents=True)
         shared = {}
         used = {}
         for unit in order:
@@ -762,6 +761,8 @@ def build(course_dir, release, out_dir, pdf):
             check_self_contained(unit, unit_out)
         check_built(root, manifest, order, found, used)
         for part in ("course", "unit", "assets"):
+            if not (root / part).is_dir():
+                continue
             for built in sorted((root / part).iterdir()):
                 target = final / part / built.name
                 if target.exists():
