@@ -8,8 +8,14 @@
       "predict": null,
       "prompt": "Which helps you remember more a week later?",
       "options": [
-        {"id": "a", "text": "Rereading the chapter"},
-        {"id": "b", "text": "Testing yourself on it"}
+        {
+          "id": "a",
+          "text": "Rereading the chapter"
+        },
+        {
+          "id": "b",
+          "text": "Testing yourself on it"
+        }
       ],
       "minutes": null,
       "text": "Question: choose one\nWhich helps you remember more a week later?\na. Rereading the chapter\nb. Testing yourself on it"
@@ -53,5 +59,117 @@
       "minutes": 1,
       "text": "Exercise, about 1 minute\nPlan three review sessions for this week."
     }
+  },
+  {
+    "name": "HTML characters stay plain text: a renderer escapes them",
+    "directive": "<!-- @question id=html kind=short\nprompt: Is <b>bold</b> & \"quoted\" text < 5 > 2?\n-->",
+    "card": {
+      "kind": "short",
+      "label": "Question: write a short answer",
+      "predict": null,
+      "prompt": "Is <b>bold</b> & \"quoted\" text < 5 > 2?",
+      "options": [],
+      "minutes": null,
+      "text": "Question: write a short answer\nIs <b>bold</b> & \"quoted\" text < 5 > 2?"
+    }
+  },
+  {
+    "name": "an option continued on an indented line",
+    "directive": "<!-- @question id=cont kind=choice\nprompt: Which is spaced practice?\noption a: Reviewing once,\n   the night before\noption b: Reviewing over days\n-->",
+    "card": {
+      "kind": "choice",
+      "label": "Question: choose one",
+      "predict": null,
+      "prompt": "Which is spaced practice?",
+      "options": [
+        {
+          "id": "a",
+          "text": "Reviewing once, the night before"
+        },
+        {
+          "id": "b",
+          "text": "Reviewing over days"
+        }
+      ],
+      "minutes": null,
+      "text": "Question: choose one\nWhich is spaced practice?\na. Reviewing once, the night before\nb. Reviewing over days"
+    }
+  },
+  {
+    "name": "CRLF line endings",
+    "directive": "<!-- @question id=crlf kind=short\r\nprompt: Written with Windows line endings.\r\n-->\r\n",
+    "card": {
+      "kind": "short",
+      "label": "Question: write a short answer",
+      "predict": null,
+      "prompt": "Written with Windows line endings.",
+      "options": [],
+      "minutes": null,
+      "text": "Question: write a short answer\nWritten with Windows line endings."
+    }
+  },
+  {
+    "name": "a blank line between fields",
+    "directive": "<!-- @question id=blank kind=choice\nprompt: Pick one.\n\noption a: One\n\noption b: Two\n-->",
+    "card": {
+      "kind": "choice",
+      "label": "Question: choose one",
+      "predict": null,
+      "prompt": "Pick one.",
+      "options": [
+        {
+          "id": "a",
+          "text": "One"
+        },
+        {
+          "id": "b",
+          "text": "Two"
+        }
+      ],
+      "minutes": null,
+      "text": "Question: choose one\nPick one.\na. One\nb. Two"
+    }
+  },
+  {
+    "name": "a fenced example is no question: no card",
+    "directive": "```markdown\n<!-- @question id=example kind=short\nprompt: Only an example.\n-->\n```",
+    "card": null
+  },
+  {
+    "name": "text outside ASCII",
+    "directive": "<!-- @question id=intl kind=choice\nprompt: ¿Qué es la répétition espacée? 間隔反復\noption a: Ñandú\noption b: Répéter — à intervalles\n-->",
+    "card": {
+      "kind": "choice",
+      "label": "Question: choose one",
+      "predict": null,
+      "prompt": "¿Qué es la répétition espacée? 間隔反復",
+      "options": [
+        {
+          "id": "a",
+          "text": "Ñandú"
+        },
+        {
+          "id": "b",
+          "text": "Répéter — à intervalles"
+        }
+      ],
+      "minutes": null,
+      "text": "Question: choose one\n¿Qué es la répétition espacée? 間隔反復\na. Ñandú\nb. Répéter — à intervalles"
+    }
+  },
+  {
+    "name": "refused: a key field",
+    "directive": "<!-- @question id=q kind=short\nprompt: P\nanswer: made-up\n-->",
+    "refusal": "Unit `u`, line 3: the question `q` has the field `answer`, which puts its key in the unit's source: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+    "name": "refused: a @key directive",
+    "directive": "<!-- @key q made-up -->",
+    "refusal": "Unit `u`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+    "name": "refused: a directive in a list item",
+    "directive": "- <!-- @question id=q kind=short\nprompt: P\n-->",
+    "refusal": "Unit `u`, line 1: a directive must start its own line: put `<!--` at the start of the line, with no text, indent or list marker before it."
   }
 ]

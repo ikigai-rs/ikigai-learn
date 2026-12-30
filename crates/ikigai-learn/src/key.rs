@@ -32,6 +32,9 @@ use std::collections::BTreeMap;
 pub const KEY_TEMPLATE: &str =
     "urn:iki:learn:key:course:id:{c}:release:id:{r}:unit:name:{u}:question:id:{q}";
 
+/// Every course's key capability, as this door declares it: a caller holds one course's.
+pub const KEY_FAMILY: &str = "urn:cap:learn:key:read:course:id:*";
+
 /// The path in a course repository that holds its keys, one `{u}.toml` per unit.
 pub const SEALED_PATH: &str = "sealed/keys";
 
@@ -78,6 +81,8 @@ pub fn space(sealed: &str) -> EndpointSpace {
         )
         .verb(Verb::Source)
         .verb(Verb::Meta)
+        .requires(KEY_FAMILY)
+        .requires(format!("urn:cap:fs:read:{sealed}/*"))
         .fails(FailureClass::Permanent)
         .fails(FailureClass::Unknown)
         .output("application/json");
@@ -122,8 +127,18 @@ pub fn space(sealed: &str) -> EndpointSpace {
                 })?;
             let text = String::from_utf8(repr.bytes)
                 .map_err(|_| Error::Endpoint(format!("the key file of unit `{u}` is not UTF-8")))?;
+            // The refusal names the line only: the parser's own message quotes the file,
+            // and the file is keys.
             let file: KeyFile = toml::from_str(&text).map_err(|e| {
-                Error::Endpoint(format!("the key file of unit `{u}` is malformed: {e}"))
+                let line = e
+                    .span()
+                    .map(|s| 1 + text[..s.start.min(text.len())].matches('\n').count());
+                Error::Endpoint(match line {
+                    Some(n) => format!(
+                        "the key file of unit `{u}` is malformed at line {n}: correct that line"
+                    ),
+                    None => format!("the key file of unit `{u}` is malformed: correct it"),
+                })
             })?;
             let entry = file.question.get(q).ok_or_else(|| {
                 Error::NotFound(format!("unit `{u}` has no key for the question `{q}`"))

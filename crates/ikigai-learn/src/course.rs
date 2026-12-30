@@ -129,7 +129,6 @@ pub struct Slide {
 /// ```
 pub fn slides(assembled: &str) -> Vec<Slide> {
     let mut out = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
     let mut current: Option<(String, usize)> = None;
     let push = |current: &mut Option<(String, usize)>, out: &mut Vec<Slide>| {
         let (source, source_slide) = match current.take() {
@@ -142,16 +141,42 @@ pub fn slides(assembled: &str) -> Vec<Slide> {
             source_slide,
         });
     };
-    for line in assembled.split('\n') {
-        match fence {
+    for (line, part) in split_slides(assembled) {
+        match part {
+            Part::Break => push(&mut current, &mut out),
+            Part::Text if current.is_none() => current = from_comment(line),
+            _ => {}
+        }
+    }
+    push(&mut current, &mut out);
+    out
+}
+
+/// What one line of an assembled deck is to the slide split.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// A `---` line outside fenced code: the next slide starts after it.
+    Break,
+    /// A line outside fenced code.
+    Text,
+    /// A fence marker, or a line inside fenced code.
+    Code,
+}
+
+/// Each line of an assembled deck with what it is to the slide split: Lectern's own split,
+/// on lines that are exactly `---` once trimmed, outside fenced code.
+fn split_slides(assembled: &str) -> impl Iterator<Item = (&str, Part)> {
+    let mut fence: Option<(char, usize)> = None;
+    assembled.split('\n').map(move |line| {
+        let part = match fence {
             None => {
                 if let Some(marker) = fence_marker(line) {
                     fence = Some((marker.0, marker.1));
+                    Part::Code
                 } else if line.trim() == "---" {
-                    push(&mut current, &mut out);
-                    continue;
-                } else if current.is_none() {
-                    current = from_comment(line);
+                    Part::Break
+                } else {
+                    Part::Text
                 }
             }
             Some((ch, len)) => {
@@ -160,15 +185,24 @@ pub fn slides(assembled: &str) -> Vec<Slide> {
                         fence = None;
                     }
                 }
+                Part::Code
             }
-        }
-    }
-    push(&mut current, &mut out);
-    out
+        };
+        (line, part)
+    })
 }
 
-/// A fence marker: up to three spaces, then three or more backticks or tildes.
-fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
+/// The 1-based slide that 1-based `line` of `assembled.md` is on, split as [`slides`] splits.
+pub(crate) fn slide_of_line(assembled: &str, line: usize) -> usize {
+    1 + split_slides(assembled)
+        .take(line.saturating_sub(1))
+        .filter(|(_, p)| *p == Part::Break)
+        .count()
+}
+
+/// A fence marker: up to three spaces, then three or more backticks or tildes. A backtick
+/// run followed by text holding a backtick is inline code (CommonMark 4.5), never a fence.
+pub(crate) fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
     let indent = line.len() - line.trim_start_matches(' ').len();
     if indent > 3 {
         return None;
@@ -176,7 +210,11 @@ fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
     let rest = &line[indent..];
     let ch = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
     let run = rest.len() - rest.trim_start_matches(ch).len();
-    (run >= 3).then(|| (ch, run, &rest[run..]))
+    let after = &rest[run..];
+    if ch == '`' && after.contains('`') {
+        return None;
+    }
+    (run >= 3).then_some((ch, run, after))
 }
 
 /// `<!-- @from PATH slide=N -->`, as `lectern assemble` writes it.

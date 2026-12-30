@@ -34,83 +34,93 @@ fn refusal(text: &str) -> String {
     question::parse("intro", text).unwrap_err().to_string()
 }
 
+fn vectors(name: &str) -> serde_json::Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs")
+        .join(name);
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// `docs/directive-vectors.json` is shared with the builder's parser (tools/directive.py,
+/// tested in tools/test_build_release.py), so the two refuse the same directives, word for
+/// word.
 #[test]
 fn malformed_directives_are_refused_naming_the_unit_and_line() {
-    let cases: &[(&str, &str)] = &[
-        (
-            "# A\n\n<!-- @question kind=short\nprompt: P\n-->",
-            "Unit `intro`, line 3: the question has no id: add `id=` with a name of letters, digits, dots, hyphens and underscores.",
-        ),
-        (
-            "<!-- @question id=q kind=essay\nprompt: P\n-->",
-            "Unit `intro`, line 1: the question `q` has kind `essay`: use `choice`, `short` or `exercise`.",
-        ),
-        (
-            "<!-- @question id=q kind=choice\nprompt: P\noption a: One\n-->",
-            "Unit `intro`, line 1: the choice question `q` has 1 option: give it two or more `option ID:` lines.",
-        ),
-        (
-            "<!-- @question id=q kind=short\n-->",
-            "Unit `intro`, line 1: the question `q` has no prompt: add a `prompt:` line saying what it asks.",
-        ),
-        (
-            "x\n<!-- @question id=q kind=short\nprompt: P\nanswer: spaced practice\n-->",
-            "Unit `intro`, line 4: the question `q` has a `answer` field, which puts its key in the unit's source: remove it and put the key in the unit's file under the course's sealed path.",
-        ),
-        (
-            "<!-- @key why-test b -->",
-            "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path.",
-        ),
-        (
-            "<!-- @question id=e kind=exercise\nprompt: P\n-->",
-            "Unit `intro`, line 1: the exercise `e` does not state its time: add `minutes=` with the whole minutes it takes.",
-        ),
-        (
-            "<!-- @question id=e kind=exercise minutes=5 check=person\nprompt: P\n-->",
-            "Unit `intro`, line 1: the exercise `e` asks for a `person` check, which is reserved and not built yet: use `script` or `self`.",
-        ),
-        (
-            "<!-- @question id=e kind=exercise minutes=0\nprompt: P\n-->",
-            "Unit `intro`, line 1: the exercise `e` has minutes `0`: use a whole number of minutes, 1 or more.",
-        ),
-        (
-            "<!-- @question id=q kind=short\nprompt: P\n-->\n<!-- @question id=q kind=short\nprompt: Q\n-->",
-            "Unit `intro`, line 4: the question id `q` is already used on line 1: give each question in a unit, and in a page, its own id.",
-        ),
-        (
-            "<!-- @question id=q kind=short\nprompt: P\npredict: R\n-->",
-            "Unit `intro`, line 3: the question `q` is a short question, and only an exercise asks for a prediction: remove it, or make it `kind=exercise`.",
-        ),
-        (
-            "<!-- @question id=q kind=short\nwhat is this\n-->",
-            "Unit `intro`, line 2: in the question `q`, the line `what is this` is not a field: write `prompt: …`, `option ID: …` or `predict: …`.",
-        ),
-    ];
-    for (text, want) in cases {
-        assert_eq!(refusal(text), *want, "{text}");
+    let v = vectors("directive-vectors.json");
+    let refused = v["refused"].as_array().unwrap();
+    assert!(refused.len() >= 30);
+    for case in refused {
+        let text = case["text"].as_str().unwrap();
+        assert_eq!(
+            refusal(text),
+            case["refusal"].as_str().unwrap(),
+            "{}",
+            case["name"]
+        );
+    }
+    for case in v["accepted"].as_array().unwrap() {
+        let ids: Vec<String> = question::parse("intro", case["text"].as_str().unwrap())
+            .unwrap()
+            .into_iter()
+            .map(|q| q.id)
+            .collect();
+        assert_eq!(serde_json::json!(ids), case["ids"], "{}", case["name"]);
     }
 }
 
 #[test]
-fn a_directive_in_fenced_code_is_an_example_not_a_question() {
-    let qs = question::parse(
-        "u",
-        "```\n<!-- @question id=q kind=short\nprompt: P\n-->\n```\n",
-    )
-    .unwrap();
-    assert!(qs.is_empty());
+fn a_refusal_never_shows_the_text_of_a_line() {
+    // The line could hold a key: the refusal names the unit and the line only.
+    for text in [
+        "<!-- @question id=q kind=short\nthe zebra is the answer\n-->",
+        "<!-- @question id=q kind=short\nzebra says: the answer\n-->",
+        "<!-- @question id=q kind=choice\nprompt: P\noption a (zebra): One\noption b: Two\n-->",
+    ] {
+        let got = refusal(text);
+        assert!(!got.contains("zebra"), "{got}");
+    }
 }
 
 #[test]
+fn a_built_page_has_no_fences() {
+    // mdBook turns a fenced example into escaped code, so a fence line in a page's HTML is
+    // text: it never hides a later question.
+    let page = "<pre><code>x\n```\n</code></pre>\n<!-- @question id=q kind=short\nprompt: P\n-->\n";
+    assert_eq!(question::parse_page("u", page).unwrap().len(), 1);
+    assert_eq!(question::parse("u", page).unwrap().len(), 0);
+}
+
+/// `docs/card-vectors.json`: what a renderer's card shows, which both plugin items pin. A
+/// card's text is plain; a renderer escapes it.
+#[test]
 fn the_card_vectors_hold() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/card-vectors.json");
-    let vectors: Vec<serde_json::Value> =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(vectors.len(), 4);
+    let vectors = vectors("card-vectors.json");
+    let vectors = vectors.as_array().unwrap();
+    assert_eq!(vectors.len(), 13);
     for v in vectors {
-        let qs = question::parse("u", v["directive"].as_str().unwrap()).unwrap();
+        let text = v["directive"].as_str().unwrap();
+        if let Some(want) = v.get("refusal") {
+            assert_eq!(
+                question::parse("u", text).unwrap_err().to_string(),
+                want.as_str().unwrap(),
+                "{}",
+                v["name"]
+            );
+            continue;
+        }
+        let qs = question::parse("u", text).unwrap();
+        if v["card"].is_null() {
+            assert!(qs.is_empty(), "{}", v["name"]);
+            continue;
+        }
         assert_eq!(qs.len(), 1);
         assert_eq!(qs[0].card(), v["card"], "{}", v["name"]);
+        let card = qs[0].card();
+        assert!(
+            card.get("answer").is_none() && card.get("key").is_none(),
+            "{}",
+            v["name"]
+        );
     }
 }
 
@@ -151,10 +161,7 @@ fn a_deck_question_lifts_with_its_slide() {
     assert_eq!(e["checks"], serde_json::json!(["script", "self"]));
     assert_eq!(e["key"]["selfCheckOpens"], "after-hand-in");
     assert_eq!(e["provenance"]["file"], "slides/02-practice.md");
-    assert!(
-        !e.to_string().contains("interleaving"),
-        "the key stays sealed"
-    );
+    assert!(!e.to_string().contains("zebra"), "the key stays sealed");
 
     let unit = get(&k, "urn:iki:learn:unit:name:deck:release:id:v1", &reader()).unwrap();
     assert_eq!(
@@ -239,4 +246,81 @@ fn a_key_answers_only_under_its_course_key_capability() {
         &reader(),
     ));
     assert!(matches!(raw, Err(Error::Denied(_))), "{raw:?}");
+}
+
+#[test]
+fn a_question_is_cacheable_and_a_key_never_is() {
+    let k = kernel();
+    let q = Request::new(
+        Verb::Source,
+        Iri::parse("urn:iki:learn:question:unit:name:deck:release:id:v1:id:why-test").unwrap(),
+    );
+    block_on(k.issue(q.clone(), &reader())).unwrap();
+    assert!(k.is_cached(&q, &reader()), "a question caches for good");
+
+    let holder = Capability::root().attenuate(key::holder_grant("sealed", "sample"));
+    let request = Request::new(Verb::Source, Iri::parse(KEY).unwrap());
+    block_on(k.issue(request.clone(), &holder)).unwrap();
+    assert!(!k.is_cached(&request, &holder), "no cache holds a key");
+}
+
+#[test]
+fn a_malformed_key_file_is_refused_by_its_line_only() {
+    let k = kernel();
+    let holder = Capability::root().attenuate(key::holder_grant("sealed", "sample"));
+    let got = get(
+        &k,
+        "urn:iki:learn:key:course:id:sample:release:id:v1:unit:name:broken:question:id:why-test",
+        &holder,
+    );
+    let Err(Error::Endpoint(message)) = got else {
+        panic!("{got:?}")
+    };
+    assert_eq!(
+        message,
+        "the key file of unit `broken` is malformed at line 2: correct that line"
+    );
+    assert!(!message.contains("zebra"));
+}
+
+/// The key file is read under the course's file scope alone, never the caller's whole
+/// capability: a spy in front of the file space records what the read arrives with.
+#[test]
+fn the_key_file_is_read_under_the_narrowed_scope_only() {
+    use ikigai_core::{AsyncFnEndpoint, EndpointSpace, ReprType, Representation, UriTemplate};
+    use std::sync::Mutex;
+    let seen: Arc<Mutex<Vec<(bool, bool)>>> = Arc::default();
+    let record = seen.clone();
+    let spy = AsyncFnEndpoint::new("spy", move |inv| {
+        let record = record.clone();
+        Box::pin(async move {
+            record.lock().unwrap().push((
+                inv.capability.allows(&key::scope("sample")),
+                inv.capability.allows("urn:cap:example:other"),
+            ));
+            Ok(Representation::new(
+                ReprType::new("application/toml"),
+                b"[question.why-test]\nanswer = \"b\"\n".to_vec(),
+            ))
+        })
+    });
+    let space = Fallback::new(vec![
+        Arc::new(key::space("spy")),
+        Arc::new(EndpointSpace::new().bind(
+            UriTemplate::parse("urn:file:spy/sample/v1/{f}").unwrap(),
+            spy,
+        )),
+    ]);
+    let k = Kernel::new(Arc::new(space));
+    let mut grant = key::holder_grant("spy", "sample");
+    grant.push("urn:cap:example:other".into());
+    let holder = Capability::root().attenuate(grant);
+    let got = get(
+        &k,
+        "urn:iki:learn:key:course:id:sample:release:id:v1:unit:name:deck:question:id:why-test",
+        &holder,
+    )
+    .unwrap();
+    assert_eq!(got["answer"], "b");
+    assert_eq!(*seen.lock().unwrap(), [(false, false)]);
 }

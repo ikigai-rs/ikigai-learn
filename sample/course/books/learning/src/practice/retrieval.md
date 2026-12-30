@@ -10,6 +10,10 @@ you write for yourself counts; so does explaining the idea aloud to nobody.
 
 > Try it now: without scrolling up, what was the first habit this chapter named?
 
+<!-- @question id=first-habit kind=short
+prompt: Without scrolling up, what was the first habit this chapter named?
+-->
+
 ## Spacing it out
 
 Recall works best when it is a little hard. Leave a gap between attempts, and make the gap
@@ -32,6 +36,12 @@ waits = [1, 3, 7, 14]
 ```
 
 Use `waits[n]` after the `n`th success.
+
+<!-- @question id=plan-reviews kind=exercise minutes=5 check=self
+predict: How many of the four reviews do you expect to keep?
+prompt: Write your own list of waits for one idea from this chapter, then
+  put the first review in your calendar.
+-->
 
 ## What to try next
 

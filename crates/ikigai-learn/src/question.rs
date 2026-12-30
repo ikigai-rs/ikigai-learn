@@ -136,79 +136,160 @@ struct Raw<'a> {
     fields: Vec<(usize, &'a str)>,
 }
 
-/// Every `<!-- @question … -->` and `<!-- @key … -->` comment in `text`, outside fenced code.
-fn raw_directives(text: &str) -> Vec<Raw<'_>> {
-    let lines: Vec<&str> = text.split('\n').collect();
+const KEY_IN_SOURCE: &str = "a `@key` directive puts an answer key in the unit's source, which \
+     every renderer reads: remove it and put the key in the unit's file under the course's \
+     sealed path.";
+
+/// Where `<!--`, then `@question` or `@key` in any case, sits in `line`: the byte offset of
+/// `<!--`, the word as written, and what follows it. The word ends at a space, `-->` or the
+/// line's end, so `@keyboard` is no directive.
+fn opening(line: &str) -> Option<(usize, &str, &str)> {
+    let mut from = 0;
+    while let Some(at) = line[from..].find("<!--") {
+        let start = from + at;
+        let rest = line[start + 4..].trim_start();
+        if let Some(after_at) = rest.strip_prefix('@') {
+            for word in ["question", "key"] {
+                let n = word.len();
+                if after_at.len() >= n
+                    && after_at.is_char_boundary(n)
+                    && after_at[..n].eq_ignore_ascii_case(word)
+                {
+                    let after = &after_at[n..];
+                    if after.is_empty()
+                        || after.starts_with(char::is_whitespace)
+                        || after.starts_with("-->")
+                    {
+                        return Some((start, &after_at[..n], after));
+                    }
+                }
+            }
+        }
+        from = start + 4;
+    }
+    None
+}
+
+/// Every `<!-- @question … -->` comment in `text`, outside fenced code when `fences` is true
+/// (built HTML has no fences: a fence there is text). A `@key` anywhere, a fenced example
+/// included, is refused, and so is a directive this module would misread.
+fn raw_directives<'a>(
+    unit: &str,
+    text: &'a str,
+    fences: bool,
+) -> std::result::Result<Vec<Raw<'a>>, DirectiveError> {
+    let refuse = |line: usize, message: &str| DirectiveError {
+        unit: unit.into(),
+        line,
+        message: message.into(),
+    };
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
     let mut out = Vec::new();
     let mut fence: Option<(char, usize)> = None;
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        if let Some((ch, len)) = fence {
-            if let Some((c, l, rest)) = fence_marker(line) {
-                if c == ch && l >= len && rest.trim().is_empty() {
-                    fence = None;
+        if fences {
+            let marker = fence_marker(line);
+            let mut inside = fence.is_some();
+            if let Some((ch, len)) = fence {
+                if let Some((c, l, rest)) = marker {
+                    if c == ch && l >= len && rest.trim().is_empty() {
+                        fence = None;
+                    }
                 }
+            } else if let Some((c, l, _)) = marker {
+                fence = Some((c, l));
+                inside = true;
             }
-            i += 1;
-            continue;
+            if inside {
+                // A key is a key in a code example too.
+                let mut rest = line;
+                while let Some((at, word, after)) = opening(rest) {
+                    if word.eq_ignore_ascii_case("key") {
+                        return Err(refuse(i + 1, KEY_IN_SOURCE));
+                    }
+                    rest = &rest[at + 4..];
+                    let _ = after;
+                }
+                i += 1;
+                continue;
+            }
         }
-        if let Some((c, l, _)) = fence_marker(line) {
-            fence = Some((c, l));
-            i += 1;
-            continue;
-        }
-        let trimmed = line.trim_start();
-        let Some(after) = trimmed.strip_prefix("<!--") else {
+        let Some((at, word, after)) = opening(line) else {
             i += 1;
             continue;
         };
-        let after = after.trim_start();
-        if !(after.starts_with("@question") || after.starts_with("@key")) {
-            i += 1;
-            continue;
-        }
         let start = i + 1;
-        // The comment runs to the first line holding `-->`.
-        let mut body: Vec<(usize, &str)> = Vec::new();
+        if at != 0 {
+            return Err(refuse(
+                start,
+                "a directive must start its own line: put `<!--` at the start of the line, \
+                 with no text, indent or list marker before it.",
+            ));
+        }
+        if word.eq_ignore_ascii_case("key") {
+            return Err(refuse(start, KEY_IN_SOURCE));
+        }
+        if word != "question" {
+            return Err(refuse(
+                start,
+                "write the directive as `@question`, in lowercase.",
+            ));
+        }
+        let mut fields: Vec<(usize, &str)> = Vec::new();
         let head;
-        if let Some((h, _)) = after.split_once("-->") {
-            head = h.trim_end();
-        } else {
-            head = after.trim_end();
-            i += 1;
-            while i < lines.len() {
-                let l = lines[i];
-                if let Some((before, _)) = l.split_once("-->") {
-                    if !before.trim().is_empty() {
-                        body.push((i + 1, before.trim_end()));
-                    }
-                    break;
-                }
-                body.push((i + 1, l.trim_end_matches('\r')));
-                i += 1;
+        if let Some((h, tail)) = after.split_once("-->") {
+            if !tail.trim().is_empty() {
+                return Err(refuse(
+                    start,
+                    "the directive has text after its `-->`: start that text on a new line.",
+                ));
             }
+            head = h;
+        } else {
+            head = after;
+            let mut j = i + 1;
+            while j < lines.len() && !lines[j].contains("-->") {
+                if opening(lines[j]).is_some() {
+                    return Err(refuse(
+                        j + 1,
+                        "a directive starts inside another one: close the first with `-->` \
+                         on a line of its own.",
+                    ));
+                }
+                fields.push((j + 1, lines[j]));
+                j += 1;
+            }
+            if j == lines.len() {
+                return Err(refuse(
+                    start,
+                    "the directive is never closed: end it with `-->` on a line of its own.",
+                ));
+            }
+            if lines[j].trim() != "-->" {
+                return Err(refuse(
+                    j + 1,
+                    "the line that closes the directive holds other text: put `-->` alone on \
+                     its own line.",
+                ));
+            }
+            i = j;
         }
         out.push(Raw {
             line: start,
-            head,
-            fields: body,
+            head: head.trim_end(),
+            fields,
         });
         i += 1;
     }
-    out
+    Ok(out)
 }
 
-fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
-    let indent = line.len() - line.trim_start_matches(' ').len();
-    if indent > 3 {
-        return None;
-    }
-    let rest = &line[indent..];
-    let ch = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
-    let run = rest.len() - rest.trim_start_matches(ch).len();
-    (run >= 3).then(|| (ch, run, &rest[run..]))
-}
+use crate::course::fence_marker;
 
 /// Parse every directive in one unit's text, in order. `unit` names the unit in a refusal.
 ///
@@ -222,8 +303,22 @@ fn fence_marker(line: &str) -> Option<(char, usize, &str)> {
 /// assert_eq!(qs[0].line, 2);
 /// ```
 pub fn parse(unit: &str, text: &str) -> std::result::Result<Vec<Question>, DirectiveError> {
+    parse_text(unit, text, true)
+}
+
+/// Parse a built chapter page's HTML: as [`parse`], with no fence handling, since a fence
+/// there is text (mdBook has already turned a fenced example into escaped code).
+pub fn parse_page(unit: &str, text: &str) -> std::result::Result<Vec<Question>, DirectiveError> {
+    parse_text(unit, text, false)
+}
+
+fn parse_text(
+    unit: &str,
+    text: &str,
+    fences: bool,
+) -> std::result::Result<Vec<Question>, DirectiveError> {
     let mut out: Vec<Question> = Vec::new();
-    for raw in raw_directives(text) {
+    for raw in raw_directives(unit, text, fences)? {
         let q = parse_one(unit, &raw)?;
         if let Some(first) = out.iter().find(|o| o.id == q.id) {
             return Err(DirectiveError {
@@ -248,16 +343,7 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
         message,
     };
     let line = raw.line;
-    let head = raw.head;
-    if head.starts_with("@key") {
-        return Err(refuse(
-            line,
-            "a `@key` directive puts an answer key in the unit's source, which every renderer \
-             reads: remove it and put the key in the unit's file under the course's sealed path."
-                .into(),
-        ));
-    }
-    let attrs = head.strip_prefix("@question").unwrap_or("");
+    let attrs = raw.head;
     if !attrs.is_empty() && !attrs.starts_with(char::is_whitespace) {
         return Err(refuse(
             line,
@@ -447,22 +533,44 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
             return Err(refuse(
                 *n,
                 format!(
-                    "in the question `{id}`, the line `{}` is not a field: write `prompt: …`, \
-                     `option ID: …` or `predict: …`.",
-                    text.trim()
+                    "in the question `{id}`, this line is not a field: write `prompt: …`, \
+                     `option ID: …` or `predict: …`."
                 ),
             ));
         };
         let (name, value) = (name.trim(), value.trim().to_string());
+        let words: Vec<&str> = name.split_whitespace().collect();
+        if let Some(w @ ("answer" | "key" | "correct" | "solution")) = words.first().copied() {
+            return Err(refuse(
+                *n,
+                format!(
+                    "the question `{id}` has the field `{w}`, which puts its key in the unit's \
+                     source: remove it and put the key in the unit's file under the course's \
+                     sealed path."
+                ),
+            ));
+        }
+        let known = matches!(words.as_slice(), ["prompt"] | ["predict"] | ["option", _]);
+        if !known {
+            return Err(refuse(
+                *n,
+                format!(
+                    "in the question `{id}`, this line names no field a question has: use \
+                     `prompt`, `option ID` or `predict`."
+                ),
+            ));
+        }
         if value.is_empty() {
             return Err(refuse(
                 *n,
-                format!("in the question `{id}`, the field `{name}` is empty: say what it shows."),
+                format!(
+                    "in the question `{id}`, the field `{}` is empty: say what it shows.",
+                    words[0]
+                ),
             ));
         }
-        let mut words = name.split_whitespace();
-        match (words.next(), words.next(), words.next()) {
-            (Some("prompt"), None, _) => {
+        match words.as_slice() {
+            ["prompt"] => {
                 if prompt.is_some() {
                     return Err(refuse(
                         *n,
@@ -472,7 +580,7 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
                 prompt = Some((*n, value));
                 last = Some(0);
             }
-            (Some("predict"), None, _) => {
+            ["predict"] => {
                 if kind != Kind::Exercise {
                     return Err(refuse(
                         *n,
@@ -492,7 +600,8 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
                 predict = Some((*n, value));
                 last = Some(1);
             }
-            (Some("option"), Some(o), None) => {
+            ["option", o] => {
+                let o = *o;
                 if kind != Kind::Choice {
                     return Err(refuse(
                         *n,
@@ -507,7 +616,7 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
                     return Err(refuse(
                         *n,
                         format!(
-                            "in the question `{id}`, the option id `{o}` is not a key: use \
+                            "in the question `{id}`, an option id is not a key: use \
                              letters, digits, dots, hyphens and underscores."
                         ),
                     ));
@@ -524,25 +633,7 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
                 });
                 last = Some(2);
             }
-            (Some("answer" | "key" | "correct" | "solution"), ..) => {
-                return Err(refuse(
-                    *n,
-                    format!(
-                        "the question `{id}` has a `{name}` field, which puts its key in the \
-                         unit's source: remove it and put the key in the unit's file under the \
-                         course's sealed path."
-                    ),
-                ))
-            }
-            _ => {
-                return Err(refuse(
-                    *n,
-                    format!(
-                        "in the question `{id}`, `{name}` is not a field: use `prompt`, \
-                         `option ID` or `predict`."
-                    ),
-                ))
-            }
+            _ => unreachable!("an unknown field is refused above"),
         }
     }
     let Some((_, prompt)) = prompt else {
@@ -617,34 +708,6 @@ pub(crate) enum Place {
     Slide(usize, Option<String>, Option<usize>),
     /// A chapter: the anchor of the section heading above it, if any, and the chapter file.
     Section(Option<String>, Option<String>),
-}
-
-/// The slide a line of `assembled.md` is on, as [`crate::course::slides`] splits it.
-pub(crate) fn slide_of_line(assembled: &str, line: usize) -> usize {
-    let mut fence: Option<(char, usize)> = None;
-    let mut slide = 1;
-    for (i, l) in assembled.split('\n').enumerate() {
-        if i + 1 >= line {
-            break;
-        }
-        match fence {
-            None => {
-                if let Some((c, n, _)) = fence_marker(l) {
-                    fence = Some((c, n));
-                } else if l.trim() == "---" {
-                    slide += 1;
-                }
-            }
-            Some((ch, len)) => {
-                if let Some((c, n, rest)) = fence_marker(l) {
-                    if c == ch && n >= len && rest.trim().is_empty() {
-                        fence = None;
-                    }
-                }
-            }
-        }
-    }
-    slide
 }
 
 /// The anchor of the last `<hN id="…">` before `line` of a chapter page.
@@ -751,7 +814,7 @@ pub(crate) async fn lift(
                 .map_err(refused)?
                 .into_iter()
                 .map(|q| {
-                    let n = slide_of_line(&assembled, q.line);
+                    let n = crate::course::slide_of_line(&assembled, q.line);
                     let s = slides.get(n - 1);
                     let place = Place::Slide(
                         n,
@@ -768,7 +831,7 @@ pub(crate) async fn lift(
             })?;
             let html = read(inv, store, &format!("{r}/unit/{u}/{page_path}")).await?;
             let (offset, main) = main_of_page(&html);
-            Ok(parse(u, main)
+            Ok(parse_page(u, main)
                 .map_err(refused)?
                 .into_iter()
                 .map(|mut q| {

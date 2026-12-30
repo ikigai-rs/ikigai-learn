@@ -50,6 +50,7 @@ from importlib import metadata
 from pathlib import Path
 
 import chapter
+import directive
 from chapter import Refusal
 
 MANIFEST_FORMAT = "urn:iki:learn:manifest:v1"
@@ -187,81 +188,307 @@ def check_deck(unit, deck_dir, where, theme):
         )
 
 
-SEALED = Path("sealed") / "keys"
-DIRECTIVE = re.compile(r"<!--\s*@(question|key)\b(.*?)-->", re.S)
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+# The sealed path: nothing under sealed/ is ever read into a unit. Keys sit in its keys/.
+SEALED_ROOT = Path("sealed")
+SEALED = SEALED_ROOT / "keys"
+# The built files the release check reads: pages as the text a reader meets (directive.readable),
+# and plain text whole. Scripts and style sheets the renderers ship (reveal.js, mdBook's own)
+# are not text a reader reads, nor are their own asset folders (Lectern's slides/assets/,
+# mdBook's fonts/ and css/); the source check reads a book's own files whole.
+PAGE_SUFFIXES = {".html", ".htm", ".svg", ".xml"}
+TEXT_SUFFIXES = {".md", ".markdown", ".json", ".toml", ".txt", ".csv", ".yaml", ".yml"}
+RENDERER_ASSETS = {"assets", "fonts", "css"}
 
 
-def directives(text):
-    """Each `<!-- @question … -->` or `<!-- @key … -->` outside fenced code: (line, word, body)."""
-    out, fence, kept = [], None, []
-    for line in text.split("\n"):
-        m = FENCE.match(line)
-        if fence is None and m:
-            fence = m.group(1)
-            kept.append("")
-        elif fence is not None:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) \
-                    and not line.strip().strip(fence[0]):
-                fence = None
-            kept.append("")
-        else:
-            kept.append(line)
-    plain = "\n".join(kept)
-    for m in DIRECTIVE.finditer(plain):
-        out.append((plain.count("\n", 0, m.start()) + 1, m.group(1), m.group(2)))
-    return out
+def walk(top):
+    """Every path under top, symlinks included and not followed, in a stable order."""
+    for root, dirs, files in os.walk(top, followlinks=False):
+        dirs.sort()
+        for name in sorted(dirs) + sorted(files):
+            yield Path(root) / name
 
 
-def check_keys_sealed(course_dir, manifest, order):
-    """Refuse a unit source that carries a key, or a unit that could ship the sealed path."""
-    sealed = (course_dir / SEALED).resolve()
-    seen = set()
+def deck_files(deck_dir):
+    """Every file a deck can read: everything under its directory, and each slide or partial
+    path its deck.toml names, wherever it points."""
+    found = list(walk(deck_dir))
+    deck = read_toml(deck_dir / "deck.toml") if (deck_dir / "deck.toml").is_file() else {}
+    for entry in list(deck.get("slides", []) or []) + list(deck.get("partials", []) or []):
+        if isinstance(entry, str):
+            target = deck_dir / entry.split("#", 1)[0]
+            found.append(target)
+            if target.is_dir():
+                found += list(walk(target))
+    return found
+
+
+def chapter_files(spec, course_dir, book):
+    """(every file a chapter unit can read, the ones it publishes as text, its Markdown):
+    the chapter, each file it includes at any depth, and everything in the book's src/, which
+    mdBook copies into the page, every file but the other chapters' Markdown."""
+    book_dir, config, src, title = book
+    chapter_path = Path(os.path.normpath((src / spec["chapter"]).absolute()))
+    included = [path for _, _, path in chapter.includes(chapter_path)]
+    markdown = [chapter_path] + [p for p in included if p.is_file()]
+    others = list(walk(src))
+    published = markdown + [p for p in others if p.suffix.lower() not in (".md", ".markdown")]
+    return [chapter_path] + included + others, published, markdown
+
+
+def rel(path, course_dir):
+    path = Path(os.path.normpath(path.absolute()))
+    course = Path(os.path.normpath(course_dir.absolute()))
+    return path.relative_to(course).as_posix() if path.is_relative_to(course) else str(path)
+
+
+def check_not_sealed(unit, spec, files, course_dir):
+    """Refuse a unit that holds or sits in sealed/, or reads any file whose resolved path is
+    under it: an include, a symlink, a slide or an extra file."""
+    sealed = (course_dir / SEALED_ROOT).resolve()
+    where = (course_dir / spec["path"]).resolve()
+    if where.is_relative_to(sealed) or sealed.is_relative_to(where):
+        raise Refusal(
+            f"The unit {unit!r} has path {spec['path']!r}, which holds or sits in the sealed "
+            f"path {SEALED_ROOT.as_posix()}/, and a renderer would read its keys: move the "
+            "unit so neither holds the other.")
+    for path in files:
+        if path.resolve().is_relative_to(sealed):
+            raise Refusal(
+                f"The unit {unit!r} reads {rel(path, course_dir)}, which is or leads to a file "
+                f"under the sealed path {SEALED_ROOT.as_posix()}/, and nothing there is ever "
+                "read into a unit: remove that include, link or file.")
+
+
+def read_text(path):
+    try:
+        return path.read_text("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def load_keys(unit, course_dir):
+    """A unit's sealed keys, {id: (answer, taught)}. A refusal never shows the file's text."""
+    path = course_dir / SEALED / f"{unit}.toml"
+    if not path.is_file():
+        return {}
+    where = f"{SEALED.as_posix()}/{unit}.toml"
+    try:
+        data = tomllib.loads(path.read_bytes().decode("utf-8"))
+    except UnicodeDecodeError:
+        raise Refusal(f"The key file of the unit {unit!r} ({where}) is not UTF-8: save it as "
+                      "UTF-8.") from None
+    except tomllib.TOMLDecodeError as e:
+        line = re.search(r"at line (\d+)", str(e))
+        at = f" at line {line.group(1)}" if line else ""
+        raise Refusal(f"The key file of the unit {unit!r} ({where}) is not valid TOML{at}: "
+                      "correct that line.") from None
+    keys = {}
+    questions = data.get("question", {})
+    if not isinstance(questions, dict):
+        raise Refusal(f"The key file of the unit {unit!r} ({where}) has no [question.ID] "
+                      "tables: write each key as a [question.ID] table with an answer.")
+    for qid, entry in questions.items():
+        if not isinstance(entry, dict) or "answer" not in entry:
+            raise Refusal(f"The key file of the unit {unit!r} ({where}) has a [question.{qid}] "
+                          "with no answer: add answer = … to it.")
+        taught = entry.get("taught", False)
+        if not isinstance(taught, bool):
+            raise Refusal(f"The key file of the unit {unit!r} ({where}) sets taught on "
+                          f"[question.{qid}] to something other than true or false: set "
+                          "taught = true or remove it.")
+        keys[qid] = (entry["answer"], taught)
+    return keys
+
+
+def directives_of(unit, files, course_dir):
+    """Every question in a unit's Markdown files, as (file, question), refusing a malformed
+    directive with its file and line, and an id given twice across the files."""
+    found, seen = [], {}
+    for path in files:
+        text = read_text(path)
+        if text is None:
+            continue
+        where = rel(path, course_dir)
+        try:
+            questions = directive.parse(unit, text)
+        except directive.DirectiveError as e:
+            raise Refusal(f"The unit {unit!r} has a malformed question in {where} at line "
+                          f"{e.line}: {e.message}") from None
+        for q in questions:
+            key = (where, q["line"])
+            if q["id"] in seen and seen[q["id"]] != key:
+                first = seen[q["id"]]
+                raise Refusal(
+                    f"The unit {unit!r} has the question id {q['id']!r} twice, in {first[0]} at "
+                    f"line {first[1]} and in {where} at line {q['line']}: give each question in "
+                    "a unit its own id.")
+            if q["id"] not in seen:
+                seen[q["id"]] = key
+                found.append((where, q))
+    return found
+
+
+def directive_text(q):
+    """What a question shows: its prompt, prediction and options' texts."""
+    parts = [q["prompt"], q["predict"] or ""] + [o["text"] for o in q["options"]]
+    return "\n".join(parts)
+
+
+def exempt(q, answer):
+    """A choice question's key is the id of one of its options, which every reader sees."""
+    if q is None or q["kind"] != "choice":
+        return False
+    ids = {o["id"] for o in q["options"]}
+    names = answer if isinstance(answer, list) else [answer]
+    return bool(names) and all(isinstance(n, str) and n in ids for n in names)
+
+
+def scan(unit, keys, questions, texts, where_built=None):
+    """Refuse a key's text in texts ([(file, text)]), skipping a choice's option ids and, for
+    a taught key, everything but its own directive."""
+    by_id = {q["id"]: (f, q) for f, q in questions}
+    for qid, (answer, taught) in sorted(keys.items()):
+        f, q = by_id.get(qid, (None, None))
+        if exempt(q, answer):
+            continue
+        if taught:
+            if q is not None and directive.holds(directive_text(q), answer):
+                raise Refusal(
+                    f"The unit {unit!r} shows the key of question {qid!r} in its own directive "
+                    f"in {f} at line {q['line']}, and a key never reaches a release: remove it "
+                    f"from the directive; it belongs only in {SEALED.as_posix()}/{unit}.toml.")
+            continue
+        for name, text in texts:
+            if directive.holds(text, answer):
+                what = "built page" if where_built else "source"
+                raise Refusal(
+                    f"The unit {unit!r} has the key of question {qid!r} in its {what} {name}, "
+                    "and a key's text never reaches a release: remove it there, or, when the "
+                    "unit teaches that answer in its own words, set taught = true for the "
+                    f"question in {SEALED.as_posix()}/{unit}.toml.")
+
+
+def scan_sources(unit, keys, questions, texts):
+    """The source check: a unit's keys against every file it publishes. A test turns it off to
+    show the built-release check stands alone."""
+    scan(unit, keys, questions, texts)
+
+
+def check_sources(course_dir, manifest, order, books):
+    """Before anything builds: nothing under sealed/ reaches a unit, every directive parses,
+    and no unit's source holds one of its keys. Returns each unit's keys and questions."""
+    found = {}
     for unit in order:
         spec = manifest["unit"][unit]
-        where = (course_dir / spec["path"]).resolve()
-        if where.is_relative_to(sealed.parent) or sealed.is_relative_to(where):
-            raise Refusal(
-                f"The unit {unit!r} has path {spec['path']!r}, which holds or sits in the sealed "
-                f"path {SEALED.as_posix()}/, and a renderer would read its keys: move the keys "
-                "or the unit so neither holds the other.")
+        where = course_dir / spec["path"]
         if spec["kind"] == "mdbook-chapter":
-            files = [where / "src" / spec.get("chapter", "")]
+            files, published, markdown = chapter_files(spec, course_dir, books[unit])
         else:
-            files = sorted(where.rglob("*.md"))
-        keys_path = sealed / f"{unit}.toml"
-        keys = read_toml(keys_path).get("question", {}) if keys_path.is_file() else {}
-        for path in files:
-            if path in seen or not path.is_file():
+            files = published = deck_files(where)
+            markdown = [p for p in files if p.suffix in (".md", ".markdown") and p.is_file()]
+        check_not_sealed(unit, spec, files, course_dir)
+        keys = load_keys(unit, course_dir)
+        questions = directives_of(unit, markdown, course_dir)
+        texts, done = [], set()
+        for path in published:
+            real = path.resolve()
+            if real in done or not path.is_file():
                 continue
-            seen.add(path)
-            ids = {}
-            rel = path.relative_to(course_dir.resolve()).as_posix()
-            for line, word, body in directives(path.read_text("utf-8")):
-                if word == "key":
-                    raise Refusal(
-                        f"The unit {unit!r} has a @key directive in {rel} at line {line}, and "
-                        "a key never reaches a deck, a chapter or a release: remove it and put "
-                        f"the key in {SEALED.as_posix()}/{unit}.toml.")
-                qid = re.search(r"\bid=(\S+)", body)
-                if not qid:
-                    continue
-                qid = qid.group(1)
-                if qid in ids:
-                    raise Refusal(
-                        f"The unit {unit!r} has the question id {qid!r} twice in {rel}, at lines "
-                        f"{ids[qid]} and {line}, and two units of one page never share an id: "
-                        "give each question its own id.")
-                ids[qid] = line
-                answer = keys.get(qid, {}).get("answer") if isinstance(keys.get(qid), dict) else None
-                kind = re.search(r"\bkind=(\S+)", body)
-                if isinstance(answer, str) and answer.strip() and not (kind and kind.group(1) == "choice") \
-                        and answer.strip().casefold() in body.casefold():
-                    raise Refusal(
-                        f"The unit {unit!r} shows the key of question {qid!r} in its directive in "
-                        f"{rel} at line {line}, and a key never reaches published HTML: remove it "
-                        "from the directive; it belongs only in "
-                        f"{SEALED.as_posix()}/{unit}.toml.")
+            done.add(real)
+            text = read_text(path)
+            if text is not None:
+                texts.append((rel(path, course_dir), text))
+        scan_sources(unit, keys, questions, texts)
+        found[unit] = (keys, questions)
+    return found
+
+
+def built_questions(unit, unit_out, spec):
+    """The questions the lift reads from a built unit: a deck's assembled.md, or a chapter
+    page's <main> with no fence handling (a fence in HTML is text)."""
+    if spec["kind"] == "mdbook-chapter":
+        unit_toml_ = tomllib.loads((unit_out / "unit.toml").read_text("utf-8"))
+        page = (unit_out / unit_toml_["page"]).read_text("utf-8")
+        start = page.find("<main")
+        start = 0 if start < 0 else start
+        end = page.find("</main>", start)
+        text, offset = page[start:end if end >= 0 else len(page)], page[:start].count("\n")
+        name, fences = unit_toml_["page"], False
+    else:
+        text, offset, name, fences = (unit_out / "assembled.md").read_text("utf-8"), 0, \
+            "assembled.md", True
+    try:
+        return directive.parse(unit, text, fences)
+    except directive.DirectiveError as e:
+        raise Refusal(f"The unit {unit!r} builds a malformed question into its {name} at line "
+                      f"{e.line + offset}: {e.message}") from None
+
+
+def check_built(root, manifest, order, found):
+    """After the build, before anything is written: a directive falls in one unit only; a key
+    names a question its unit declares; a self check has a key; and the BUILT release's text
+    files, the copied manifest included, hold no unit's key. This last check stands alone: it
+    reads only the built files and the keys."""
+    owner, built = {}, {}
+    for unit in order:
+        spec = manifest["unit"][unit]
+        built[unit] = questions = built_questions(unit, root / "unit" / unit, spec)
+        if spec["kind"] != "mdbook-chapter":
+            continue
+        for q in questions:
+            at = (spec["path"], spec["chapter"], q["id"])
+            if at in owner:
+                line = next((sq["line"] for f, sq in found[unit][1] if sq["id"] == q["id"]),
+                            q["line"])
+                raise Refusal(
+                    f"The question {q['id']!r} at line {line} of {spec['chapter']} falls in "
+                    f"both the unit {owner[at]!r} and the unit {unit!r}, and two units of one "
+                    "page never share a question: set their ranges (from, to) so they do not "
+                    "overlap.")
+            owner[at] = unit
+    for unit in order:
+        keys = found[unit][0]
+        ids = {q["id"] for q in built[unit]}
+        for qid in sorted(keys):
+            if qid not in ids:
+                raise Refusal(
+                    f"The unit {unit!r} has a key for the question {qid!r}, which the unit does "
+                    f"not declare: remove [question.{qid}] from {SEALED.as_posix()}/{unit}.toml, "
+                    "or declare the question.")
+        for q in built[unit]:
+            if "self" in q["checks"] and q["id"] not in keys:
+                raise Refusal(
+                    f"The exercise {q['id']!r} of the unit {unit!r} has check=self, which needs "
+                    "a key the learner compares with after handing in: add [question."
+                    f"{q['id']}] with an answer to {SEALED.as_posix()}/{unit}.toml.")
+    check_release_text(root, manifest, order, {u: found[u][0] for u in order})
+
+
+def check_release_text(root, manifest, order, keys_of):
+    """Refuse a built release whose text files hold a key: each unit's built files and the
+    course's copied manifest, against that unit's keys (a taught key aside, and a choice's
+    option ids, which the built assembled deck or page declares)."""
+    manifest_files = sorted((root / "course").rglob("*"))
+    for unit in order:
+        unit_out = root / "unit" / unit
+        keys = keys_of[unit]
+        if not keys:
+            continue
+        spec = manifest["unit"][unit]
+        questions = [("", q) for q in built_questions(unit, unit_out, spec)]
+        texts = []
+        for path in sorted(unit_out.rglob("*")) + manifest_files:
+            suffix = path.suffix.lower()
+            parts = set(path.relative_to(root).parts[3:-1])
+            if path.is_file() and suffix in TEXT_SUFFIXES | PAGE_SUFFIXES \
+                    and not parts & RENDERER_ASSETS:
+                text = read_text(path)
+                if text is not None:
+                    if suffix in PAGE_SUFFIXES:
+                        text = directive.readable(text)
+                    texts.append((path.relative_to(root).as_posix(), text))
+        scan(unit, {q: k for q, k in keys.items() if not k[1]}, questions, texts,
+             where_built=True)
 
 
 def lectern_pin():
@@ -340,7 +567,7 @@ def build(course_dir, release, out_dir, pdf):
             books[unit] = chapter.check_book(unit, spec, course_dir, where, read_toml)
         else:
             check_deck(unit, course_dir / where, where, theme)
-    check_keys_sealed(course_dir, manifest, order)
+    found = check_sources(course_dir, manifest, order, books)
     pin = lectern_pin()
     lectern = lectern_command()
     # Checked before anything builds; the theme resolves through the installed Lectern.
@@ -385,6 +612,7 @@ def build(course_dir, release, out_dir, pdf):
             (unit_out / "unit.toml").write_text(
                 f'kind = "{kind}"\nlectern = "{pin}"\ntheme = "{theme}"\n', "utf-8")
             check_self_contained(unit, unit_out)
+        check_built(root, manifest, order, found)
         for part in ("course", "unit"):
             for built in sorted((root / part).iterdir()):
                 target = final / part / built.name

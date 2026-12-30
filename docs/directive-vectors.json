@@ -1,0 +1,215 @@
+{
+ "refused": [
+  {
+   "name": "no id",
+   "text": "# A\n\n<!-- @question kind=short\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 3: the question has no id: add `id=` with a name of letters, digits, dots, hyphens and underscores."
+  },
+  {
+   "name": "an unknown kind",
+   "text": "<!-- @question id=q kind=essay\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the question `q` has kind `essay`: use `choice`, `short` or `exercise`."
+  },
+  {
+   "name": "a choice with one option",
+   "text": "<!-- @question id=q kind=choice\nprompt: P\noption a: One\n-->",
+   "refusal": "Unit `intro`, line 1: the choice question `q` has 1 option: give it two or more `option ID:` lines."
+  },
+  {
+   "name": "no prompt",
+   "text": "<!-- @question id=q kind=short\n-->",
+   "refusal": "Unit `intro`, line 1: the question `q` has no prompt: add a `prompt:` line saying what it asks."
+  },
+  {
+   "name": "an answer field",
+   "text": "x\n<!-- @question id=q kind=short\nprompt: P\nanswer: made-up key\n-->",
+   "refusal": "Unit `intro`, line 4: the question `q` has the field `answer`, which puts its key in the unit's source: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "an answer attribute",
+   "text": "<!-- @question id=q kind=short answer=zebra\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the attribute `answer` puts an answer key in the unit's source: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "a key attribute",
+   "text": "<!-- @question id=q kind=short key=zebra\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the attribute `key` puts an answer key in the unit's source: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "an option marked correct",
+   "text": "<!-- @question id=q kind=choice\nprompt: P\noption a: One\noption b (correct): Two\n-->",
+   "refusal": "Unit `intro`, line 4: in the question `q`, this line names no field a question has: use `prompt`, `option ID` or `predict`."
+  },
+  {
+   "name": "a correct field",
+   "text": "<!-- @question id=q kind=choice\nprompt: P\noption a: One\noption b: Two\ncorrect: b\n-->",
+   "refusal": "Unit `intro`, line 5: the question `q` has the field `correct`, which puts its key in the unit's source: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "a @key directive",
+   "text": "<!-- @key why-test b -->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "a @Key directive",
+   "text": "<!-- @Key why-test b -->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "an unclosed @key",
+   "text": "<!-- @key why-test b\n",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "a @key in a fenced example",
+   "text": "```markdown\n<!-- @key why-test b -->\n```\n",
+   "refusal": "Unit `intro`, line 2: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "a @key after a line of inline code",
+   "text": "```inline code``` is not a fence\n<!-- @key why-test b -->\n",
+   "refusal": "Unit `intro`, line 2: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@Question",
+   "text": "<!-- @Question id=q kind=short\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: write the directive as `@question`, in lowercase."
+  },
+  {
+   "name": "an exercise with no minutes",
+   "text": "<!-- @question id=e kind=exercise\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the exercise `e` does not state its time: add `minutes=` with the whole minutes it takes."
+  },
+  {
+   "name": "a person check",
+   "text": "<!-- @question id=e kind=exercise minutes=5 check=person\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the exercise `e` asks for a `person` check, which is reserved and not built yet: use `script` or `self`."
+  },
+  {
+   "name": "an unknown check",
+   "text": "<!-- @question id=e kind=exercise minutes=5 check=robot\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the exercise `e` has check `robot`: use `script`, `self` or both, as `check=script,self`."
+  },
+  {
+   "name": "zero minutes",
+   "text": "<!-- @question id=e kind=exercise minutes=0\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the exercise `e` has minutes `0`: use a whole number of minutes, 1 or more."
+  },
+  {
+   "name": "minutes on a short question",
+   "text": "<!-- @question id=q kind=short minutes=5\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the question `q` is a short question, and only an exercise has minutes or a check: remove them, or make it `kind=exercise`."
+  },
+  {
+   "name": "an id used twice",
+   "text": "<!-- @question id=q kind=short\nprompt: P\n-->\n<!-- @question id=q kind=short\nprompt: Q\n-->",
+   "refusal": "Unit `intro`, line 4: the question id `q` is already used on line 1: give each question in a unit, and in a page, its own id."
+  },
+  {
+   "name": "a prediction on a short question",
+   "text": "<!-- @question id=q kind=short\nprompt: P\npredict: R\n-->",
+   "refusal": "Unit `intro`, line 3: the question `q` is a short question, and only an exercise asks for a prediction: remove it, or make it `kind=exercise`."
+  },
+  {
+   "name": "a line that is not a field",
+   "text": "<!-- @question id=q kind=short\nthe zebra is the answer\n-->",
+   "refusal": "Unit `intro`, line 2: in the question `q`, this line is not a field: write `prompt: …`, `option ID: …` or `predict: …`."
+  },
+  {
+   "name": "a field no question has",
+   "text": "<!-- @question id=q kind=short\nhint: the zebra\n-->",
+   "refusal": "Unit `intro`, line 2: in the question `q`, this line names no field a question has: use `prompt`, `option ID` or `predict`."
+  },
+  {
+   "name": "an empty field",
+   "text": "<!-- @question id=q kind=short\nprompt:\n-->",
+   "refusal": "Unit `intro`, line 2: in the question `q`, the field `prompt` is empty: say what it shows."
+  },
+  {
+   "name": "an indented line that continues nothing",
+   "text": "<!-- @question id=q kind=short\n  more\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 2: in the question `q`, this indented line continues no field: start it with `prompt:`, `option ID:` or `predict:`, or join it to the line above."
+  },
+  {
+   "name": "text before --> on a field line",
+   "text": "<!-- @question id=q kind=short\nprompt: P -->\n",
+   "refusal": "Unit `intro`, line 2: the line that closes the directive holds other text: put `-->` alone on its own line."
+  },
+  {
+   "name": "text after --> on a field line",
+   "text": "<!-- @question id=q kind=short\nprompt: P\n--> zebra\n",
+   "refusal": "Unit `intro`, line 3: the line that closes the directive holds other text: put `-->` alone on its own line."
+  },
+  {
+   "name": "text after --> on the opening line",
+   "text": "<!-- @question id=q kind=short --> zebra",
+   "refusal": "Unit `intro`, line 1: the directive has text after its `-->`: start that text on a new line."
+  },
+  {
+   "name": "a directive after other text on its line",
+   "text": "Try this: <!-- @question id=q kind=short\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: a directive must start its own line: put `<!--` at the start of the line, with no text, indent or list marker before it."
+  },
+  {
+   "name": "a directive in a list item",
+   "text": "- <!-- @question id=q kind=short\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: a directive must start its own line: put `<!--` at the start of the line, with no text, indent or list marker before it."
+  },
+  {
+   "name": "an indented directive",
+   "text": "  <!-- @question id=q kind=short\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: a directive must start its own line: put `<!--` at the start of the line, with no text, indent or list marker before it."
+  },
+  {
+   "name": "a second directive on a closing line",
+   "text": "<!-- @question id=q kind=short\nprompt: P\n--> <!-- @question id=r kind=short\nprompt: Q\n-->",
+   "refusal": "Unit `intro`, line 3: the line that closes the directive holds other text: put `-->` alone on its own line."
+  },
+  {
+   "name": "a directive inside another",
+   "text": "<!-- @question id=q kind=short\nprompt: P\n<!-- @question id=r kind=short\n-->",
+   "refusal": "Unit `intro`, line 3: a directive starts inside another one: close the first with `-->` on a line of its own."
+  },
+  {
+   "name": "a directive never closed",
+   "text": "<!-- @question id=q kind=short\nprompt: P\n",
+   "refusal": "Unit `intro`, line 1: the directive is never closed: end it with `-->` on a line of its own."
+  },
+  {
+   "name": "an attribute with no value",
+   "text": "<!-- @question id=q kind short\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the attribute `kind` has no value: write it as `name=value`."
+  },
+  {
+   "name": "an option on a short question",
+   "text": "<!-- @question id=q kind=short\nprompt: P\noption a: One\n-->",
+   "refusal": "Unit `intro`, line 3: the question `q` is a short question, and only a choice has options: remove them, or make it `kind=choice`."
+  }
+ ],
+ "accepted": [
+  {
+   "name": "@keyboard is no directive",
+   "text": "<!-- @keyboard shortcuts -->\n",
+   "ids": []
+  },
+  {
+   "name": "a line of inline code is no fence",
+   "text": "```inline``` code\n<!-- @question id=q kind=short\nprompt: P\n-->\n",
+   "ids": [
+    "q"
+   ]
+  },
+  {
+   "name": "a directive in a fenced example is no question",
+   "text": "```\n<!-- @question id=q kind=short\nprompt: P\n-->\n```\n",
+   "ids": []
+  },
+  {
+   "name": "CRLF line endings",
+   "text": "<!-- @question id=q kind=short\r\nprompt: P\r\n-->\r\n",
+   "ids": [
+    "q"
+   ]
+  }
+ ]
+}
