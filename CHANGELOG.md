@@ -2,6 +2,15 @@
 
 ## 0.2.2 (unreleased)
 
+- Chapter templates may declare `path_to_root` with `const`, `let`, or `var` and either
+  quote style. The builder rewrites all such declarations and refuses a missing one.
+  It follows literal relative imports in shared scripts and references in XHTML.
+  Computed imports can name their targets in `assets`. Calls to methods named `import`
+  and bare names in dynamic imports no longer cause missing-file refusals.
+  Shared XHTML is checked for remote loads and answer text, including its complete source.
+  Folder links, import maps, and XML stylesheet instructions are refused with guidance,
+  including full HTTPS addresses for pages on another site or Book.
+
 - Chapter links to other chapters or headings outside the unit's range now use the
   book's `published` HTTPS address in `course.toml`. Without it, the build names the
   unit and the first link that needs it. Outbound web links in chapter text have the

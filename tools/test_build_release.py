@@ -1353,3 +1353,7 @@ assert chapter.parse_color("rgba(30, 43, 250, 0.04)") == (30, 43, 250, 0.04)
 assert chapter.over(chapter.parse_color("rgba(0, 0, 0, 0.5)"), (255, 255, 255, 1.0))[:3] == (128, 128, 128)
 
 print(f"ok: {len(checks) + len(chapter_checks) + 2} refusals, {len(loads)} remote loads refused, a link and a local load kept")
+
+# Keep the focused asset regressions in the same CI command as the builder suite.
+subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE),
+                "-p", "test_chapter_assets.py"], check=True)

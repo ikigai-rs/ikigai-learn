@@ -285,15 +285,29 @@ that directory and files mdBook does not copy as assets. The shared directory pr
 the book's asset layout. In a published chapter, mdBook's `path_to_root` points to this
 shared directory, including the trailing slash, even for a chapter at the book root.
 Use `new URL(path_to_root || "./", document.baseURI)` as the base for named files.
-The sidebar uses a separate `mdbook_navigation_root` to stay in the unit.
+The sidebar uses a separate `mdbook_navigation_root` to stay in the unit. A custom
+`theme/index.hbs` must declare `path_to_root` in a script with `const`, `let` or `var`,
+using `""` at the book root or one `../` per directory level, as in
+`var path_to_root = "../";`. Single quotes also work. The semicolon is optional at
+the end of a line. The builder rewrites every such declaration and refuses a page
+without one.
 
 A script beside the kernel can use
 `new URL("kernel.wasm", document.currentScript.src)` while it runs, or
 `new URL("kernel.wasm", import.meta.url)` in a module. A bare `fetch("kernel.wasm")`
 would resolve relative to the unit page. The builder refuses literal relative imports
 of existing files in inline module scripts and iframe loads of local directories. Move
-the import into a separate script and name its dependencies in `assets`, or point the
-iframe at a file such as `folder/index.html`. Missing local references that do not identify
+the import into a separate script; literal relative imports in shared scripts are followed.
+The builder refuses import maps and XML stylesheet processing instructions; use direct
+module paths and document stylesheet links instead. In shared scripts, static imports and re-exports
+must use relative paths to existing files. The builder follows literal relative paths in
+dynamic imports, ignores bare names such as `import("node:fs")` and leaves computed
+paths to the author. List their targets in `assets`. A template literal without
+substitutions counts as a literal path. The builder follows references in shared XHTML
+and checks it for remote loads and answer text.
+It refuses links to local folders: point them and directory frames at a file such as
+`folder/index.html`. For a page on another site or Book, use its full `https://` address.
+Missing local references that do not identify
 a chapter or an omitted heading remain unchanged.
 
 **Six-range measurement.** The `six_ranges` fixture in `tools/test_build_release.py` uses
@@ -476,7 +490,8 @@ refused by its line only, never its text.
   one page included. Every text file is read, a file that is not UTF-8 too (each byte that is
   not decodes to U+FFFD). A binary file (a NUL byte in its first 8 KB: a picture, a font) is
   not text and is never matched; an SVG or HTML source is matched as a reader meets it, never
-  its coordinates or markup; `book.toml` and `deck.toml` are not matched as sources, since
+  its coordinates or markup. An XHTML source is also matched whole, including scripts and
+  attributes; `book.toml` and `deck.toml` are not matched as sources, since
   neither is copied into a release and the built check reads what they produce. So a key `5`
   builds beside an ordinary picture, and a key `html` beside `[output.html]`. The match
   collapses whitespace, unescapes HTML, reads curly quotes as plain ones and folds case, for

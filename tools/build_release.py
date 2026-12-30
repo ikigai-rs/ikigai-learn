@@ -55,6 +55,7 @@ from importlib import metadata
 from pathlib import Path
 
 import chapter
+import chapter_assets
 import directive
 from chapter import Refusal
 
@@ -201,7 +202,7 @@ SEALED = SEALED_ROOT / "keys"
 # and plain text whole. Scripts and style sheets the renderers ship (reveal.js, mdBook's own)
 # are not text a reader reads, nor are their own asset folders (Lectern's slides/assets/,
 # mdBook's fonts/ and css/); the source check reads a book's own files whole.
-PAGE_SUFFIXES = {".html", ".htm", ".svg", ".xml"}
+PAGE_SUFFIXES = {".html", ".htm", ".xhtml", ".svg", ".xml"}
 TEXT_SUFFIXES = {".md", ".markdown", ".json", ".toml", ".txt", ".csv", ".yaml", ".yml"}
 RENDERER_ASSETS = {"assets", "fonts", "css"}
 
@@ -489,11 +490,14 @@ def check_sources(course_dir, manifest, order, books):
                 continue
             done.add(real)
             # book.toml and deck.toml are never copied into a release; the built check reads
-            # what they produce. A page or picture in markup is matched as a reader meets it.
+            # what they produce. Match copied XHTML both whole and as read,
+            # including text split by markup.
             if path.name in ("book.toml", "deck.toml"):
                 continue
             text = read_text(path)
             if text is not None:
+                if path.suffix.lower() == ".xhtml":
+                    texts.append((rel(path, course_dir), text))
                 if path.suffix.lower() in PAGE_SUFFIXES:
                     text = directive.readable(text)
                 texts.append((rel(path, course_dir), text))
@@ -683,17 +687,17 @@ def run(cmd, env, unit):
 def check_self_contained(unit, unit_dir, assets=()):
     """Refuse a built page that loads anything from another host."""
     for page in sorted(unit_dir.rglob("*")) + sorted(assets):
-        if not page.is_file() or page.suffix.lower() not in (".html", ".htm", ".css", ".js", ".mjs", ".svg"):
+        if not page.is_file() or page.suffix.lower() not in (".html", ".htm", ".xhtml", ".css", ".js", ".mjs", ".svg"):
             continue
         found = REMOTE.search(page.read_text("utf-8", errors="replace"))
         if found:
             url = next(g for g in found.groups() if g)
-            remedy = ("remove that load or use a relative path to a file in the book."
-                      if assets else "remove that load from the deck, or build with a Lectern "
-                      "that copies it into the release.")
+            if assets:
+                raise Refusal(f"The unit {unit!r} {chapter_assets.remote_load(url)}")
             raise Refusal(
                 f"The unit {unit!r} builds a page that loads {url} from another host, and a "
-                f"release must be self-contained: {remedy}"
+                "release must be self-contained: remove that load from the deck, or build with a "
+                "Lectern that copies it into the release."
             )
 
 
