@@ -4,6 +4,7 @@
 
 - Chapter templates may declare `path_to_root` with `const`, `let`, or `var`; a missing
   declaration stops the build. Shared script imports and XHTML references are followed.
+  Shared XHTML receives the same remote-load and answer checks as HTML.
   Folder links, import maps, and XML stylesheet instructions are refused with guidance.
 
 - Chapter links to other chapters or headings outside the unit's range now use the

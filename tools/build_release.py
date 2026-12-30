@@ -201,7 +201,7 @@ SEALED = SEALED_ROOT / "keys"
 # and plain text whole. Scripts and style sheets the renderers ship (reveal.js, mdBook's own)
 # are not text a reader reads, nor are their own asset folders (Lectern's slides/assets/,
 # mdBook's fonts/ and css/); the source check reads a book's own files whole.
-PAGE_SUFFIXES = {".html", ".htm", ".svg", ".xml"}
+PAGE_SUFFIXES = {".html", ".htm", ".xhtml", ".svg", ".xml"}
 TEXT_SUFFIXES = {".md", ".markdown", ".json", ".toml", ".txt", ".csv", ".yaml", ".yml"}
 RENDERER_ASSETS = {"assets", "fonts", "css"}
 
@@ -683,7 +683,7 @@ def run(cmd, env, unit):
 def check_self_contained(unit, unit_dir, assets=()):
     """Refuse a built page that loads anything from another host."""
     for page in sorted(unit_dir.rglob("*")) + sorted(assets):
-        if not page.is_file() or page.suffix.lower() not in (".html", ".htm", ".css", ".js", ".mjs", ".svg"):
+        if not page.is_file() or page.suffix.lower() not in (".html", ".htm", ".xhtml", ".css", ".js", ".mjs", ".svg"):
             continue
         found = REMOTE.search(page.read_text("utf-8", errors="replace"))
         if found:

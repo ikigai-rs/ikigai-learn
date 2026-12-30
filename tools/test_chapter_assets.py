@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import build_release as builder
 import chapter_assets as assets
 
 
@@ -107,6 +108,25 @@ class ChapterAssets(unittest.TestCase):
         self.build('<script>const path_to_root = "";</script><iframe src="doc.xhtml"></iframe>', {'doc.xhtml': '<html><img src="image.png"/></html>', 'image.png': 'image'})
         self.assertTrue((self.shared / 'image.png').is_file())
 
+
+    def test_shared_xhtml_checks(self):
+        course = self.base / "course"
+        shutil.copytree(Path(__file__).resolve().parent.parent / "sample/course", course)
+        source = course / "books/learning/src/practice"
+        chapter = source / "retrieval.md"
+        chapter.write_text(chapter.read_text().replace(
+            "## Spacing it out", '## Spacing it out\n\n<iframe src="q.xhtml"></iframe>\n'))
+        for content, message in (
+            ('<img src="https://e.org/p.png"/>', "loads https://e.org/p.png from another host"),
+            ("<p>A made-up sample list: two, <b>five</b> and eleven days.</p>",
+             "key of question 'plan-reviews'"),
+        ):
+            with self.subTest(content=content):
+                (source / "q.xhtml").write_text(content)
+                release = self.base / ("image" if "img" in content else "text")
+                with self.assertRaisesRegex(builder.Refusal, message):
+                    builder.build(course, "v1", release, False)
+                self.assertFalse(release.exists())
 
     def test_custom_template_in_a_real_build(self):
         mdbook = os.environ.get("MDBOOK", str(Path(sys.executable).parent / "mdbook"))
