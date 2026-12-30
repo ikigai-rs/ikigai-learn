@@ -140,6 +140,17 @@ and this file will say what has not been tested.
   method of ikigai-tutorial's `crates/book-a11y`, and refuses a theme that fails. A range page
   keeps the chapter's heading levels, so it may start at an `h2`. Its alt text and structure are
   the author's.
+- **Chapter links** (`tools/chapter.py`, `tools/chapter_assets.py`). Links in the retained
+  text to other chapters or omitted headings lead to the published book. Outbound web
+  links reference a hidden “Leaves this course.” description through `aria-describedby`,
+  preserving the author's link name and any existing description. This works without
+  scripts. The ikigai Books' two versions of `js/a11y.js` at
+  [937fec1](https://github.com/ikigai-rs/ikigai-tutorial/tree/937fec14be6cd4e6e6f8c614a3c9b0119715f9e0/books)
+  have no external-link announcement, so the builder supplies this one. The refusal for
+  a missing address names the unit and first affected link and explains how to set
+  `published` or change the link. The invalid-address refusal names the unit and the
+  required HTTPS format. `tools/test_build_release.py` pins both sentences and the
+  description.
 - **Shared chapter assets** (`tools/chapter_assets.py`) use relative URLs for the
   theme, fonts, images and sidebar scripts. The chapter retains its headings, alt text
   and fragment links. Scripts resolve named assets against `path_to_root`. The scripted
@@ -203,6 +214,11 @@ which no one has evaluated.
 | Rebuilt sample chapters checked with axe-core | Pass | axe-core 4.14.1 in the same browser run passed 33 rules on retrieval and 42 on spacing, with zero violations and zero incomplete results on each. |
 | Sidebar navigation and named script loads | Pass | Playwright 1.66.1 with Chromium 156.0.8078.4 loaded the named module at both chapter depths and verified the active link and no-script link for each. Both sample pages fit 320 CSS pixels and responded to Tab, Enter and Space. |
 | Rebuilt sample at load and after completed sidebar transitions | Pass | axe-core 4.14.1, Chromium 156.0.8078.4, WCAG A and AA tags, 22 rules passed on retrieval and 27 on spacing, zero violations or incomplete results on both. |
+| Chapter link descriptions, keyboard and reflow | Pass | Playwright 1.66.1 with Chromium 156.0.8078.4 at 320 CSS pixels, using the ikigai Book's `explore/index.md` and includes in a sample book. With scripts on and off, the accessibility tree exposed “Leaves this course.” on 15 chapter links and two existing web links. Tab reached the first outbound link. No horizontal page overflow or off-site requests. |
+| Earthquake fixture without the Book's scripts | Fail | axe-core 4.14.1 at 320 CSS pixels reported `scrollable-region-focusable` on the same four code blocks before and after the link change, with 25 rules passed. |
+| Earthquake fixture with the Book's `js/a11y.js` | Pass | Same browser and axe-core, WCAG A and AA tags, 26 rules passed and zero violations. |
+| Browser contrast on that fixture | Blocked | axe-core returned one incomplete result for `color-contrast`. The builder's theme contrast check passed. |
+| Outbound links read by a screen reader | Blocked | No screen-reader session was run. The browser test inspected accessible names and descriptions. |
 | Rapid sidebar toggle | Fail | With Enter followed immediately by Space, the same axe run found `aria-hidden-focus` on `#mdbook-sidebar` on both pages. Reproduced on the previous sample at `86ff8f0` too. Waiting 500 ms between keys avoided the failure. |
 | Unit forms (Lectern decks) checked in a browser and by an automated engine | Blocked | the sample's deck forms exist but have not been checked in a browser |
 | Unit forms read by a screen reader | Blocked | no screen-reader session has been run |
@@ -214,9 +230,6 @@ which no one has evaluated.
 - mdBook 0.5's zoomable images write each image twice (a checkbox label wrapping two `<img>`
   with the same alt text), so a screen reader may announce a chapter image twice. It is
   mdBook's markup, unchanged here; not yet measured with a screen reader.
-- A chapter's links to other chapters of its book are not in the unit's release, so they lead
-  nowhere when the release is served alone (12 such links in ikigai-tutorial's "A week of
-  earthquakes"). Rewriting or marking them is a follow-up.
 - With scripts off, a chapter page's sidebar toggle is mdBook's mouse-only label (without its
   ARIA), as in mdBook itself; the keyboard-reachable button needs the builder's script.
 - A refusal names a party or learner by its principal IRI, which a person may find hard to read
@@ -247,6 +260,8 @@ output people read.
 
 ### Change history
 
+- 2026-12-30: published chapter links, accessible descriptions, address refusals and
+  browser checks of the earthquake chapter.
 - 2026-12-30: shared chapter assets, asset refusals and checks of the rebuilt sample.
 - 2026-12-27: chapter units: repair mdBook's sidebar toggle and menu bar on every chapter page;
   the include, container and mdBook ERROR refusals; the installer's platform sentence; the

@@ -2,6 +2,12 @@
 
 ## 0.2.2 (unreleased)
 
+- Chapter links to other chapters or headings outside the unit's range now use the
+  book's `published` HTTPS address in `course.toml`. Without it, the build names the
+  unit and the first link that needs it. Outbound web links in chapter text have the
+  accessible description “Leaves this course.” Attachments stay local and the
+  release still refuses remote loads.
+
 - Chapter units from the same book now share one copy of their assets. Only files
   referenced by the retained pages or listed in a chapter unit's `assets` array ship
   from the book's source directory. Missing entries and source files that replace

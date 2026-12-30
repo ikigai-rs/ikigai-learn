@@ -791,6 +791,94 @@ with tempfile.TemporaryDirectory() as tmp:
         assert f'href="{name}"' in (directory / "toc.html").read_text()
 
 
+# The same book address serves both depths. A shipped HTML attachment stays local.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    script_book(course)
+    src = course / "books/learning/src"
+    with (course / "course.toml").open("a") as manifest:
+        manifest.write('\n[book."books/learning"]\npublished = "https://books.example/read/v1"\n')
+    # Even a name that resembles a chapter can refer to a file mdBook copied.
+    with (src / "SUMMARY.md").open("a") as summary:
+        summary.write("- [Notes](practice/notes.md)\n")
+    (src / "practice/notes.md").write_text("# Other notes\n")
+    (src / "practice/notes.html").write_text("<p>Notes</p>")
+    (src / "practice/retrieval.md").write_text(
+        "# Practice\n\n[About](../README.md#about) and [notes](notes.html#tip).\n\n"
+        "[Elsewhere](https://elsewhere.example/page.html)\n")
+    (src / "README.md").write_text(
+        "# About\n\n[Practice](practice/retrieval.md#practice)\n\n"
+        '<span id="detail">More practice</span> '
+        '<a aria-describedby="detail" href="practice/retrieval.html?x=1&amp;y=2#practice">Again</a>\n')
+    builder.build(course, "v1", Path(tmp) / "out", False)
+    release = Path(tmp) / "out/v1"
+    nested = release / "unit/nested/page/practice/retrieval.html"
+    html = nested.read_text()
+    assert 'href="https://books.example/read/v1/index.html#about"' in html
+    assert 'href="https://elsewhere.example/page.html"' in html
+    assert html.count('aria-describedby="learn-leaves-course"') == 2
+    assert html.count('<span hidden id="learn-leaves-course">Leaves this course.</span>') == 1
+    notes = re.search(r'href="([^"]+notes.html)#tip"', html)[1]
+    assert (nested.parent / notes).resolve() == (release / "assets/scripts/nested/practice/notes.html").resolve()
+    assert (nested.parent / notes).is_file()
+    root = (release / "unit/root/page/index.html").read_text()
+    assert 'aria-describedby="detail learn-leaves-course"' in root
+    for suffix in ("#practice", "?x=1&amp;y=2#practice"):
+        assert f'href="https://books.example/read/v1/practice/retrieval.html{suffix}"' in root
+
+
+# Only headings removed by the range leave the unit. Other fragment targets may
+# belong to author HTML, footnotes or mdBook itself.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    script_book(course)
+    with (course / "course.toml").open("a") as manifest:
+        manifest.write('from = "middle"\nto = "last"\n'
+                       '[book."books/learning"]\npublished = "https://books.example/read/"\n')
+    (course / "books/learning/src/README.md").write_text(
+        "# First\n\n[Omitted](practice/retrieval.md)\n\n## Middle\n\n"
+        "[Before](#first) [After](index.html#last) [Here](#middle) [Self](README.md#middle)\n\n"
+        '<span id="note">Note</span> [Note](#note)\n\n## Last\n')
+    builder.build(course, "v1", Path(tmp) / "out", False)
+    html = (Path(tmp) / "out/v1/unit/root/page/index.html").read_text()
+    for heading in ("first", "last"):
+        assert f'href="https://books.example/read/index.html#{heading}"' in html
+    assert 'href="#middle"' in html and 'href="#note"' in html
+    assert "Omitted" not in html
+    assert html.count('aria-describedby="learn-leaves-course"') == 2
+    assert 'href="index.html#middle">Self</a>' in html
+
+
+# The first unresolved navigation in the retained text wins, in reading order.
+for first, second in (("../README.html#about", "#what-to-try-next"),
+                      ("#what-to-try-next", "../README.html#about")):
+    got = refusal(insert_chapter("## Spacing it out\n",
+                                f"[Here](#retrieval-practice) [First]({first}) [Next]({second})\n\n"))
+    assert got == (
+        f"build_release: The unit 'retrieval' links to {first!r} outside this unit: "
+        'set published to the HTTPS address of the book under [book."books/learning"] in course.toml '
+        "or change the link."), got
+
+for value in ('"http://books.example/"', '"https:///"', '"https://[bad"', '"https://a:b@host/"',
+              '"https://books.example/?x"', '"javascript:alert(1)"', '42'):
+    got = refusal(edit_manifest('[unit.intro]', f'[book."books/learning"]\npublished = {value}\n[unit.intro]'))
+    assert got == (
+        "build_release: The unit 'retrieval' has an invalid published book address: "
+        'set published under [book."books/learning"] in course.toml to an HTTPS address '
+        "without credentials, a query or a fragment."), got
+
+
+# Even the published host may only be reached by following a link.
+got = refusal(both(
+    edit_manifest('[unit.intro]', '[book."books/learning"]\npublished = "https://books.example/"\n[unit.intro]'),
+    insert_chapter("## Spacing it out\n",
+                   "[About](../README.md)\n\n![Curve](https://books.example/curve.svg)\n\n")))
+assert got == (
+    "build_release: The unit 'retrieval' builds a page that loads https://books.example/curve.svg "
+    "from another host, and a release must be self-contained: remove that load or use a relative "
+    "path to a file in the book."), got
+
+
 # With hashing disabled the two chapters generate different sidebars called toc.js.
 def unhashed_book(course):
     shutil.rmtree(course)

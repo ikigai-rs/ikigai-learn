@@ -235,11 +235,35 @@ no-script sidebar under `{r}/unit/{u}/page/`. The unit's `sections.json` has one
 heading anchor kept. For a range, the page's `<main>` holds only the range, and only its
 headings are sections.
 
+**Links to the published book.** In `course.toml`, key the book table by the same
+directory string as the chapter unit's `path`. Use the HTTPS directory that contains
+the published book's pages, including any site prefix.
+
+```toml
+[book."books/learning"]
+published = "https://books.example/learning/"
+```
+
+All units with that path share the address. A trailing slash is optional. Leave out
+credentials, queries and fragments. The builder reads the original `SUMMARY.md` to
+recognize relative links to other chapters, including `README.md` as `index.html`.
+After cutting the range it also checks links to this chapter's omitted headings.
+For example, in the spacing range above, `#retrieval-practice` leads to
+`https://books.example/learning/practice/retrieval.html#retrieval-practice`. A retained
+heading stays local. A file mdBook copies, including an HTML attachment, still ships
+with the release. Without `published`, the first link that needs it stops the build
+and the message names the unit and rendered link. A unit without such links needs
+no address.
+
+Outbound web links in the chapter text carry the accessible description “Leaves this
+course.” The reader chooses whether to follow them. The release still refuses remote
+loads, including images or scripts from the published book's own host.
+
 **What ships.** All units from one book share a directory at
 `{r}/assets/{course}/{first-unit}/`, named for the first unit of that book in module order.
 A host must serve the whole release folder, including `assets/`, under the same URL prefix.
 A deck-only course needs no shared asset directory. Relative URLs lead from the pages to
-one copy of each file, and the sidebar and heading links stay in the current unit. Books
+one copy of each file, and the sidebar and retained heading links stay in the current unit. Books
 have separate directories so two books can use the same file name for different pictures.
 
 The builder starts with each finished page **after** cutting the range. It follows local
@@ -269,8 +293,8 @@ A script beside the kernel can use
 would resolve relative to the unit page. The builder refuses literal relative imports
 of existing files in inline module scripts and iframe loads of local directories. Move
 the import into a separate script and name its dependencies in `assets`, or point the
-iframe at a file such as `folder/index.html`. Missing local references in page markup
-remain unchanged.
+iframe at a file such as `folder/index.html`. Missing local references that do not identify
+a chapter or an omitted heading remain unchanged.
 
 **Six-range measurement.** The `six_ranges` fixture in `tools/test_build_release.py` uses
 the sample book with six headings, one shared curve image, a 1 MiB stand-in for a
