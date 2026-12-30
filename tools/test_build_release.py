@@ -911,6 +911,8 @@ for name, text in [
     ("inline link", "zebra [crossing](http://x.y/) at noon"),
     ("reference link", "zebra [crossing][x] at noon\n\n[x]: http://x.y/"),
     ("quote", "> zebra crossing\n> at noon"),
+    ("inline HTML", "zebra <b>crossing</b> at noon"),
+    ("a line break tag", "zebra<br>crossing at noon"),
 ]:
     edit = both(deck_key('"zebra crossing at noon"'), slide_text(f"\n{text}\n"))
     with tempfile.TemporaryDirectory() as tmp:
