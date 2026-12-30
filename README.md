@@ -15,7 +15,8 @@ Status: **the release grant is built** (`ikigai_learn::release`, ledger #4151), 
 is built** (`ikigai_learn::course`, `tools/build_release.py`, ledger #4458): a course release
 built by Lectern at a git tag, served as the course, unit, form and slide names marked below.
 **Chapter units are built** (ledger #4465): a unit may be one chapter of an mdBook book, or a
-range of one, built by a pinned mdBook under the course's one Lectern theme and cited by section. **Teacher profiles are built**
+range of one, built by a pinned mdBook under the course's one Lectern theme and cited by section;
+a chapter unit may list up to three ranges, each its own page (ledger #5364). **Teacher profiles are built**
 (`ikigai_learn::teacher`, ledger #4528). **Class offerings and their listings are built**
 (`ikigai_learn::class`, ledger #4529). **Inline questions and sealed keys are built**
 (`ikigai_learn::question`, `ikigai_learn::key`, ledger #4466). Everything else in the map below is the plan,
@@ -49,12 +50,13 @@ Names are singular, the type first, and every partition is by a named key.
 | Name | What it is |
 |---|---|
 | `urn:iki:learn:unit:name:{u}` | a unit: an authored Lectern deck or Book chapter, read through ikigai-fs or ikigai-repo |
-| `urn:iki:learn:unit:name:{u}:release:id:{r}` | **built.** The unit at a release's git tag, with its declared source kind (`lectern-deck` or `mdbook-chapter`), the course theme, what built it (the Lectern commit, or the mdBook version), its forms, and its slides (a deck) or sections (a chapter, with its source file and any range); cacheable forever |
+| `urn:iki:learn:unit:name:{u}:release:id:{r}` | **built.** The unit at a release's git tag, with its declared source kind (`lectern-deck` or `mdbook-chapter`), the course theme, what built it (the Lectern commit, or the mdBook version), its forms, and its slides (a deck) or sections (a chapter, with its source file and any range); a chapter's `pages` list its pages in order, the `page` form first; cacheable forever |
 | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | **built.** A face of the unit's build at a release: a deck's `slides` (Lectern's reveal HTML), `outline` and `transcript` (Lectern's outline); a chapter's `page` (mdBook's HTML, showing only the unit's range) |
+| `urn:iki:learn:unit:name:{u}:release:id:{r}:part:number:{n}` | **built.** Page `n`, from 2, of a chapter unit that lists several ranges: mdBook's HTML for its `n`th range, with "Part n of N" in its text and plain previous and next links to the unit's other pages. The first page is the `page` form; NotFound for page 1, past the last page, and for a deck (ledger #5364) |
 | `urn:iki:learn:unit:name:{u}:form:name:{f}` | the unit as `slides` (HTML), `page` (an article), `transcript` (prose, notes and diagram descriptions, for screen readers and audio) or `handout` (PDF) |
 | `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` | **built.** One slide at a release, 1-based, citable by feedback and the tutor, naming its source file and slide number; its HTML face is the slides form plus `#/{n-1}` |
 | `urn:iki:learn:slide:unit:name:{u}:range:{spec}` | a slide range in Lectern's `#1-3,14` grammar |
-| `urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}` | **built.** One section of a chapter unit at a release: one per heading anchor in the chapter (or in the unit's range of it), citable by feedback and the tutor as a slide is, naming its source file, heading and level; its HTML face is the page form plus `#{a}` |
+| `urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}` | **built.** One section of a chapter unit at a release: one per heading anchor in the chapter (or in the unit's range of it), citable by feedback and the tutor as a slide is, naming its source file, heading and level; its HTML face is the page that holds it (the page form, or a `part:number:{n}`) plus `#{a}` |
 | `urn:iki:learn:lift:unit:name:{u}` | the unit's structure as RDF: ikigai-markdown's lift plus a Lectern mapping |
 | `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` | **built.** A question or exercise written inline as a `@question` directive, lifted at a release: its kind (`choice`, `short`, `exercise`), prompt, options, an exercise's `minutes`, checks and prediction, its card, and its provenance (file, and slide or section); never its key. See "Questions and exercises" below |
 | `urn:iki:learn:key:course:id:{c}:release:id:{r}:unit:name:{u}:question:id:{q}` | **built.** A sealed answer key, from `sealed/keys/{u}.toml` in the course repository; Denied to every caller without `urn:cap:learn:key:read:course:id:{c}` |
@@ -234,6 +236,43 @@ one ikigai-tutorial's Books are measured on. The release keeps the chapter page 
 no-script sidebar under `{r}/unit/{u}/page/`. The unit's `sections.json` has one entry per
 heading anchor kept. For a range, the page's `<main>` holds only the range, and only its
 headings are sections.
+
+**Up to three ranges, each its own page** (ledger #5364). A short unit often needs a section of
+one chapter, then the matching section of another. A unit may list its ranges in order, one to
+three of them, as `[[unit.{u}.range]]` tables, each with a `chapter` and an optional `from` and
+`to`, all from the unit's one book. The form with one `chapter` stays valid and means a list of
+one; it builds the same release as before.
+
+```toml
+[unit.review]
+kind = "mdbook-chapter"
+path = "books/learning"
+
+[[unit.review.range]]
+chapter = "practice/retrieval.md"
+from = "what-to-try-next"
+
+[[unit.review.range]]
+chapter = "practice/sleep.md"
+```
+
+Each range is built as its own book of one and published as a page of its own, never joined
+with another: a page with runnable cells has one kernel, and the answers it shows depend on the
+cells above. The first page sits under `{r}/unit/{u}/page/`, as for one range, and is the `page`
+form; page `n` sits under `{r}/unit/{u}/part/{n}/` and is
+`urn:iki:learn:unit:name:{u}:release:id:{r}:part:number:{n}`. `unit.toml` names the first page as
+before and each other in a `[[part]]` table with its `number`, `chapter`, `page`, `from` and `to`;
+a section on page `n` says `"part": n` in `sections.json`. A release built before this change has
+neither and reads as a unit of one page. Each page says where it is (`Part 2 of 3`) at the top
+of its `<main>`, and ends with a `<nav aria-label="Parts of this unit">` of plain previous and
+next links, which work with no script. The chapter link rules hold on every page, and a link
+from one range to a chapter, or a heading, that another range of the unit holds goes to that
+page. A section's name does not say which range it came from, so the builder refuses two ranges
+of one unit that hold the same heading anchor, naming the unit and the anchor. It refuses no
+ranges or more than three, `chapter`, `from` or `to` set beside the list, a range that is not a
+table, and a field a range does not have, each naming the unit. Two units may use the same range;
+a question in it still belongs to one unit only, as below. Three is the dispatcher's small first
+choice, and may change once real units exist.
 
 **Links to the published book.** In `course.toml`, key the book table by the same
 directory string as the chapter unit's `path`. Use the HTTPS directory that contains
@@ -598,7 +637,8 @@ mdBook preprocessor items pin too:
 | a key field, a `@key`, a directive in a list item | the refusal sentence |
 
 The sample course declares a question in each kind of unit, with made-up keys under
-`sample/course/sealed/keys/`, and its two chapter units are ranges that do not overlap.
+`sample/course/sealed/keys/`, and its first two chapter units are ranges that do not overlap. Its
+third, `review`, lists two ranges from two chapters, each its own page.
 
 ## Hosting teacher profiles
 

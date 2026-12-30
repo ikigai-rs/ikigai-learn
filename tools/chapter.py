@@ -14,7 +14,9 @@ the way ikigai-tutorial's `crates/book-a11y` measures its Books.
 
 A unit that names `from` (and optionally `to`) keeps only the chapter from the heading
 anchored `from` up to, but not including, the heading anchored `to`; its sections cover only
-that range.
+that range. A unit may list one to three such ranges ([[unit.U.range]]), each built as its own
+book of one and published as a page of its own: the first under page/, page n under part/{n}/,
+with "Part n of N" and plain previous and next links (ledger #5364).
 
 mdBook reports a file it cannot include (`{{#include}}` and its kin) as an ERROR line and
 still exits 0, leaving the raw `{{#include ...}}` in the page. So every include the chapter
@@ -37,6 +39,7 @@ import string
 import subprocess
 import sys
 import tomllib
+from html import escape
 from html.parser import HTMLParser
 from importlib.resources import files
 from pathlib import Path
@@ -490,12 +493,15 @@ class FragmentTargets(HTMLParser):
                 self.targets.add(value)
 
 
-def chapter_links(chapters, out, page, text, omitted, published, where, linked=(), leads=None):
+def chapter_links(chapters, out, page, text, omitted, published, where, linked=(), leads=None,
+                  siblings=()):
     """Resolve reader navigation in book coordinates, independent of the shared asset root.
 
     A relative link that matches nothing in the book is resolved against the page's published
     address, as a browser would; under a `linked` address it leads there and is added to
-    `leads`, the set the builder prints at the end of the build."""
+    `leads`, the set the builder prints at the end of the build. `siblings` are the unit's
+    other pages, (href from this page, chapter page, heading anchors kept): a link to a heading
+    one of them keeps, or to its chapter when this page is not that chapter, goes there."""
     targets = FragmentTargets(text).targets | omitted
     # mdBook also publishes the first chapter at the book root.
     pages = {Path("index.html"): Path("index.html")}
@@ -584,6 +590,9 @@ def chapter_links(chapters, out, page, text, omitted, published, where, linked=(
                               and not browser_target):
             raise unresolved(url)
         suffix = url[len(link.path):]
+        for href, other, anchors in siblings:
+            if other == target and (fragment in anchors if fragment else target != page):
+                return quote(href) + suffix
         if target == page and fragment not in omitted:
             # A self-link to README.md can render as README.html even on index.html.
             return url if relative == page and not folder else quote(page.name) + suffix
@@ -601,6 +610,45 @@ def is_url(value):
     return isinstance(value, str) and (value.startswith("//") or bool(re.match(r"^[A-Za-z][A-Za-z0-9+.-]+:", value)))
 
 
+# A unit lists at most this many ranges, each its own page (ledger #5364). A page with runnable
+# cells has one kernel, and what it shows depends on the cells above, so ranges never share a
+# page. Three is the dispatcher's choice for short units, and may change once real units exist.
+MAX_RANGES = 3
+RANGE_FIELDS = ("chapter", "from", "to")
+
+
+def unit_ranges(unit, spec):
+    """The unit's ranges in order, each {chapter, from?, to?}: its [[unit.U.range]] tables, or
+    the one range its own chapter, from and to name."""
+    if "range" not in spec:
+        return [{key: spec[key] for key in RANGE_FIELDS if key in spec}]
+    listed = spec["range"]
+    if any(key in spec for key in RANGE_FIELDS):
+        raise Refusal(
+            f"The unit {unit!r} sets chapter, from or to beside its list of ranges: move each "
+            f"into a [[unit.{unit}.range]] table, or remove the list."
+        )
+    if not isinstance(listed, list) or not all(isinstance(rng, dict) for rng in listed):
+        raise Refusal(
+            f"The unit {unit!r} has a range that is not a table: write each range as a "
+            f"[[unit.{unit}.range]] table with a chapter, and from and to if it needs them."
+        )
+    if not 1 <= len(listed) <= MAX_RANGES:
+        raise Refusal(
+            f"The unit {unit!r} lists {len(listed)} ranges, and a unit has one to "
+            f"{MAX_RANGES}, each its own page: list one to {MAX_RANGES} [[unit.{unit}.range]] "
+            "tables, or split the unit in two."
+        )
+    for rng in listed:
+        for field in rng:
+            if field not in RANGE_FIELDS:
+                raise Refusal(
+                    f"The field {field!r} in a range of the unit {unit!r} is unknown: use "
+                    "chapter, from or to, or remove the field."
+                )
+    return listed
+
+
 def check_book(unit, spec, course_dir, where, read_toml):
     """Refuse, before anything builds, a chapter unit this builder cannot build as asked.
     Returns (book directory, its config, the chapter's source directory, the chapter titles)."""
@@ -611,18 +659,21 @@ def check_book(unit, spec, course_dir, where, read_toml):
             f"The unit {unit!r} has no book.toml in {where}: set the unit's path in "
             "course.toml to the book's directory, the one that holds book.toml."
         )
-    chapter = spec.get("chapter")
-    if not isinstance(chapter, str) or not chapter.endswith(".md"):
-        raise Refusal(
-            f"The unit {unit!r} names no chapter: set chapter to the chapter's path as the "
-            'book\'s SUMMARY.md links it, for example chapter = "intro.md".'
-        )
-    for key in ("from", "to"):
-        if key in spec and not (isinstance(spec[key], str) and ANCHOR.match(spec[key])):
+    ranges = unit_ranges(unit, spec)
+    for rng in ranges:
+        chapter = rng.get("chapter")
+        if not isinstance(chapter, str) or not chapter.endswith(".md"):
             raise Refusal(
-                f"The unit {unit!r} sets {key} to {spec[key]!r}, which is not a heading anchor: "
-                f"set {key} to the id of one of the chapter's headings, as its page shows it."
+                f"The unit {unit!r} names no chapter: set chapter to the chapter's path as the "
+                'book\'s SUMMARY.md links it, for example chapter = "intro.md".'
             )
+        for key in ("from", "to"):
+            if key in rng and not (isinstance(rng[key], str) and ANCHOR.match(rng[key])):
+                raise Refusal(
+                    f"The unit {unit!r} sets {key} to {rng[key]!r}, which is not a heading "
+                    f"anchor: set {key} to the id of one of the chapter's headings, as its page "
+                    "shows it."
+                )
     config = read_toml(path)
     html_out = config.get("output", {}).get("html", {})
     if html_out.get("mathjax-support"):
@@ -658,16 +709,17 @@ def check_book(unit, spec, course_dir, where, read_toml):
             )
     summary = src / "SUMMARY.md"
     chapters = summary_chapters(summary.read_text("utf-8")) if summary.is_file() else {}
-    if chapter not in chapters:
-        raise Refusal(
-            f"The unit {unit!r} names the chapter {chapter!r}, which the book's SUMMARY.md "
-            "does not link: set chapter to a path SUMMARY.md links."
-        )
-    if not (src / chapter).is_file():
-        raise Refusal(
-            f"The unit {unit!r} names the chapter {chapter!r}, which is not a file in the "
-            "book: set chapter to a path SUMMARY.md links."
-        )
+    for chapter in (rng["chapter"] for rng in ranges):
+        if chapter not in chapters:
+            raise Refusal(
+                f"The unit {unit!r} names the chapter {chapter!r}, which the book's SUMMARY.md "
+                "does not link: set chapter to a path SUMMARY.md links."
+            )
+        if not (src / chapter).is_file():
+            raise Refusal(
+                f"The unit {unit!r} names the chapter {chapter!r}, which is not a file in the "
+                "book: set chapter to a path SUMMARY.md links."
+            )
     return book_dir, config, src, chapters
 
 
@@ -878,18 +930,23 @@ def repair_page(text):
     return MENU_BAR.sub('<div id="mdbook-menu-bar" role="banner"', text, count=1)
 
 
-def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared, published,
-                  linked=(), leads=None):
-    """Build one chapter unit into unit_out/page/ and write its sections. Return its relative
-    page path, chapter source and the shared files this unit uses."""
+class Built:
+    """One range of a unit, built by mdBook and cut, before its page is published."""
+
+    def __init__(self, **fields):
+        self.__dict__.update(fields)
+
+
+def build_range(unit, spec, rng, index, course_dir, scratch, theme, mdbook, env, book):
+    """Build one range of a chapter unit as a book of one and cut its page to the range."""
     book_dir, config, src, chapters = book
-    chapter = spec["chapter"]
+    chapter = rng["chapter"]
     # The book is built where it sits in the course (tree/{its path}), so an include that
     # leaves the book for a file elsewhere in the course finds it: each such file is copied
     # to the same place under tree/. Only the book's src/ reaches the release.
     outside = [rel for rel in check_includes(unit, course_dir, src / chapter)
                if not (course_dir / rel).resolve().is_relative_to(book_dir.resolve())]
-    tree = scratch / "tree" / unit
+    tree = scratch / "tree" / unit / str(index)
     work = tree / where_of(book_dir, course_dir)
     shutil.copytree(book_dir, work)
     for rel in outside:
@@ -905,7 +962,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
     html_out = config.get("output", {}).get("html", {})
     css = list(html_out.get("additional-css", []) or []) + [THEME_FILE]
     js = list(html_out.get("additional-js", []) or []) + [SCRIPT_FILE]
-    out = scratch / "built" / unit
+    out = scratch / "built" / unit / str(index)
     menv = dict(
         env,
         MDBOOK_BUILD__BUILD_DIR=str(out),
@@ -944,7 +1001,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
         if (out / extra).exists() and out / extra != page:
             (out / extra).unlink()
     text = repair_page(page.read_text("utf-8"))
-    text, kept, omitted = cut(unit, chapter, text, spec.get("from"), spec.get("to"))
+    text, kept, omitted = cut(unit, chapter, text, rng.get("from"), rng.get("to"))
     page.write_text(text, "utf-8")
     for level, anchor, heading, _, _ in kept:
         if not anchor or not ANCHOR.match(anchor):
@@ -969,31 +1026,113 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
                 f"The unit {unit!r} names the asset {name!r}, which mdBook did not build "
                 "as an asset: name a file mdBook copies or remove it from assets."
             )
-    try:
-        navigate = chapter_links(chapters, out, page_rel, text, omitted, published, spec["path"],
-                                 linked, leads)
-        used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
-                                      spec.get("assets", []), work_src, navigate)
-    except chapter_assets.AssetError as error:
-        raise Refusal(f"The unit {unit!r} {error}") from error
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()
-    sections = [
-        {"anchor": anchor, "level": level, "heading": heading, "source": source}
-        for level, anchor, heading, _, _ in kept
-    ]
+    return Built(rng=rng, out=out, page=page, page_rel=page_rel, text=text, kept=kept,
+                 omitted=omitted, work_src=work_src, source=source)
+
+
+def part_folder(number):
+    """Where part `number` (from 1) of a unit is published, under the unit's directory. The
+    first is page/, as for a unit of one range; the others are part/{n}/."""
+    return Path("page") if number == 1 else Path("part") / str(number)
+
+
+PART_NAV = ('<nav class="ikigai-learn-parts" aria-label="Parts of this unit">\n'
+            '{links}</nav>\n')
+
+
+def part_navigation(text, number, parts):
+    """Part `number` of a unit of several pages: "Part 2 of 3" at the top of <main>, and plain
+    previous and next links, which need no script, at its end. parts: (href, heading) for
+    every part, the href relative to this page."""
+    total = len(parts)
+    links = []
+    for rel, other in (("prev", number - 1), ("next", number + 1)):
+        if 1 <= other <= total:
+            href, heading = parts[other - 1]
+            word = "Previous" if rel == "prev" else "Next"
+            links.append(f'<p><a rel="{rel}" href="{escape(href)}">{word}: part {other} of '
+                         f"{total}, {escape(heading)}</a></p>\n")
+    main_open = text.index(">", text.index("<main")) + 1
+    main_close = text.index("</main>")
+    where = f'\n<p class="ikigai-learn-part">Part {number} of {total}</p>'
+    return (text[:main_open] + where + text[main_open:main_close]
+            + PART_NAV.format(links="".join(links)) + text[main_close:])
+
+
+def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared, published,
+                  linked=(), leads=None):
+    """Build one chapter unit, one page per range: the first into unit_out/page/, each other
+    into unit_out/part/{n}/, and write its sections. Return [(relative page path, chapter
+    source, range)] in order and the shared files this unit uses."""
+    book_dir, config, src, chapters = book
+    built = [build_range(unit, spec, rng, i, course_dir, scratch, theme, mdbook, env, book)
+             for i, rng in enumerate(unit_ranges(unit, spec))]
+    # A section's name carries no range, so an anchor names one heading of the unit.
+    held = {}
+    for number, part in enumerate(built, 1):
+        for _, anchor, _, _, _ in part.kept:
+            if anchor in held:
+                raise Refusal(
+                    f"The unit {unit!r} has the heading anchor {anchor!r} in two of its ranges "
+                    f"(parts {held[anchor]} and {number}), and a section's name is its anchor: "
+                    "give one of the headings another id with {#an-id} after it, or change the "
+                    "ranges so only one holds it."
+                )
+            held[anchor] = number
+    dests = [unit_out / part_folder(n) / part.page_rel for n, part in enumerate(built, 1)]
+    used = set()
+    for number, part in enumerate(built, 1):
+        here = dests[number - 1]
+        # A link to a chapter, or a heading, that another range of this unit holds goes to
+        # that range's page.
+        siblings = [(Path(os.path.relpath(dests[n - 1], here.parent)).as_posix(), other.page_rel,
+                     {anchor for _, anchor, _, _, _ in other.kept})
+                    for n, other in enumerate(built, 1) if n != number]
+        try:
+            navigate = chapter_links(chapters, part.out, part.page_rel, part.text, part.omitted,
+                                     published, spec["path"], linked, leads, siblings)
+            used |= chapter_assets.publish(part.out.resolve(), part.page.resolve(),
+                                           unit_out / part_folder(number), shared,
+                                           spec.get("assets", []), part.work_src, navigate)
+        except chapter_assets.AssetError as error:
+            raise Refusal(f"The unit {unit!r} {error}") from error
+    if len(built) > 1:
+        headings = [part.kept[0][2] if part.kept else chapters[part.rng["chapter"]]
+                    for part in built]
+        for number, here in enumerate(dests, 1):
+            parts = [(Path(os.path.relpath(dest, here.parent)).as_posix(), heading)
+                     for dest, heading in zip(dests, headings)]
+            here.write_text(part_navigation(here.read_text("utf-8"), number, parts), "utf-8")
+    sections = []
+    for number, part in enumerate(built, 1):
+        for level, anchor, heading, _, _ in part.kept:
+            section = {"anchor": anchor, "level": level, "heading": heading, "source": part.source}
+            if number > 1:
+                section["part"] = number
+            sections.append(section)
     (unit_out / "sections.json").write_text(json.dumps(sections, indent=1, ensure_ascii=False) + "\n", "utf-8")
-    return ("page" / page_rel).as_posix(), source, used
+    pages = [((part_folder(n) / part.page_rel).as_posix(), part.source, part.rng)
+             for n, part in enumerate(built, 1)]
+    return pages, used
 
 
 def where_of(book_dir, course_dir):
     return book_dir.resolve().relative_to(course_dir.resolve()).as_posix()
 
 
-def unit_toml(spec, theme, page, source):
-    lines = ['kind = "mdbook-chapter"', f'mdbook = "{MDBOOK_VERSION}"', f'theme = "{theme}"',
-             f"chapter = {json.dumps(source)}", f"page = {json.dumps(page)}"]
-    for key in ("from", "to"):
-        if key in spec:
-            lines.append(f'{key} = "{spec[key]}"')
-    return "\n".join(lines) + "\n"
+def unit_toml(theme, pages):
+    """The unit's unit.toml: its first page as for a unit of one range, and each other page,
+    in order, as a [[part]] table with its number (ledger #5364)."""
+    def page_lines(page, source, rng):
+        lines = [f"chapter = {json.dumps(source)}", f"page = {json.dumps(page)}"]
+        for key in ("from", "to"):
+            if key in rng:
+                lines.append(f'{key} = "{rng[key]}"')
+        return lines
 
+    lines = ['kind = "mdbook-chapter"', f'mdbook = "{MDBOOK_VERSION}"', f'theme = "{theme}"']
+    lines += page_lines(*pages[0])
+    for number, page in enumerate(pages[1:], 2):
+        lines += ["", "[[part]]", f"number = {number}"] + page_lines(*page)
+    return "\n".join(lines) + "\n"

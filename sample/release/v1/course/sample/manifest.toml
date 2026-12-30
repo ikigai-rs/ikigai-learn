@@ -18,7 +18,7 @@ units = ["recall"]
 [[module]]
 name = "reading"
 title = "Reading"
-units = ["retrieval", "spacing"]
+units = ["retrieval", "spacing", "review"]
 
 [unit.intro]
 kind = "lectern-deck"
@@ -44,3 +44,16 @@ path = "books/learning"
 chapter = "practice/retrieval.md"
 from = "spacing-it-out"
 to = "what-to-try-next"
+
+# Two ranges from two chapters, each its own page: the last section of one chapter, then
+# another chapter whole. A unit lists one to three ranges, in order, all from one book.
+[unit.review]
+kind = "mdbook-chapter"
+path = "books/learning"
+
+[[unit.review.range]]
+chapter = "practice/retrieval.md"
+from = "what-to-try-next"
+
+[[unit.review.range]]
+chapter = "practice/sleep.md"

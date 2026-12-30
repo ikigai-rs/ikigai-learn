@@ -89,6 +89,17 @@ and this file will say what has not been tested.
   the floor). `tools/test_build_release.py` pins them word for word except three: the
   `additional-css` URL (the `additional-js` one is pinned), the anchor that cannot be a key,
   and mdBook failing.
+- **A chapter unit of several pages** (ledger #5364; `tools/chapter.py`, `part_navigation`).
+  When a unit lists two or three ranges, each page says where it is, "Part 2 of 3", in a
+  paragraph at the top of its `<main>`, in text rather than by position or color. It ends with
+  one `<nav aria-label="Parts of this unit">` of plain links, `rel="prev"` and `rel="next"`,
+  named "Previous: part 1 of 3, {first heading of that page}" and "Next: part 3 of 3, …", so
+  a link read alone says where it goes. They are ordinary `<a href>` links in the page's own
+  link color, and need no script. A unit of one range has neither. The builder's new
+  sentences, each naming the unit: no ranges or more than three ("lists 4 ranges, and a unit
+  has one to 3, each its own page: …"), `chapter`, `from` or `to` beside the list, a range that
+  is not a table, an unknown field in a range, and two ranges holding one heading anchor (naming
+  the anchor and both parts). `tools/test_chapter_ranges.py` pins all of them word for word.
 - **Chapter asset refusals** (`tools/chapter.py`, `tools/chapter_assets.py`, `tools/build_release.py`)
   name the unit and ask the author to supply a list of paths, fix or remove a missing or
   out-of-bounds entry, name a file
@@ -253,6 +264,9 @@ which no one has evaluated.
 | Six adjacent chapter links separated only by spaces | Fail | Same axe-core run on a compact fixture. 22 rules passed and `target-size` failed on the first and last links. The same two targets failed with the equivalent explicit HTTPS links. |
 | Outbound links read by a screen reader | Blocked | No screen-reader session was run. The browser test inspected accessible names and descriptions. |
 | Rapid sidebar toggle | Fail | With Enter followed immediately by Space, the same axe run found `aria-hidden-focus` on `#mdbook-sidebar` on both pages. Reproduced on the previous sample at `86ff8f0` too. Waiting 500 ms between keys avoided the failure. |
+| Part line and previous and next links, sample `review` unit (ledger #5364) | Pass | 2026-12-30, Playwright 1.64.0 with Chromium 156.0.8078.4 (Deno), both pages over HTTP at 320 CSS px, scripts on and off: each page showed "Part 1 of 2" or "Part 2 of 2"; Tab reached the next (3 presses) or previous (6 presses) link and Enter opened the other page; no horizontal overflow, failed responses or off-site requests. `tools/test_chapter_ranges.py` and `crates/ikigai-learn/tests/course.rs` pin the markup. |
+| Sample `review` pages checked with axe-core | Pass | axe-core 4.13.0 in the same run, WCAG 2.0, 2.1 and 2.2 A and AA tags plus best practices: 34 rules passed on page 1 and 35 on page 2, zero violations and zero incomplete results on each. |
+| Part line and links read by a screen reader | Blocked | No screen-reader session was run. The browser run read the links' text, not what a screen reader announces. |
 | Unit forms (Lectern decks) checked in a browser and by an automated engine | Blocked | the sample's deck forms exist but have not been checked in a browser |
 | Unit forms read by a screen reader | Blocked | no screen-reader session has been run |
 
@@ -293,6 +307,8 @@ output people read.
 
 ### Change history
 
+- 2026-12-30: chapter units of up to three pages: the part line, previous and next links, the
+  range refusals, and browser and axe-core checks of the sample `review` unit.
 - 2026-12-30: unresolved chapter links, book settings and browser checks of chapter link spellings.
 - 2026-12-30: published chapter links, accessible descriptions, address refusals and
   browser checks of the earthquake chapter.

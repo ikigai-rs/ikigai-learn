@@ -892,8 +892,7 @@ pub(crate) async fn lift(
     u: &str,
     r: &str,
     kind: crate::course::SourceKind,
-    page: Option<&str>,
-    chapter: Option<&str>,
+    pages: &[(usize, Option<&str>, Option<&str>)],
 ) -> Result<Vec<(Question, Place)>> {
     use crate::course::{read, SourceKind};
     let refused =
@@ -918,20 +917,21 @@ pub(crate) async fn lift(
                 .collect())
         }
         SourceKind::MdbookChapter => {
-            let page_path = page.ok_or_else(|| {
-                Error::Endpoint("the release's unit.toml names no usable page".into())
-            })?;
-            let html = read(inv, store, &format!("{r}/unit/{u}/{page_path}")).await?;
-            let (offset, main) = main_of_page(&html);
-            Ok(parse_page(u, main)
-                .map_err(refused)?
-                .into_iter()
-                .map(|mut q| {
+            // Each range is a page of its own; its questions follow the page's in order.
+            let mut all = Vec::new();
+            for (_, page, chapter) in pages {
+                let page_path = page.ok_or_else(|| {
+                    Error::Endpoint("the release's unit.toml names no usable page".into())
+                })?;
+                let html = read(inv, store, &format!("{r}/unit/{u}/{page_path}")).await?;
+                let (offset, main) = main_of_page(&html);
+                for mut q in parse_page(u, main).map_err(refused)? {
                     q.line += offset;
                     let anchor = section_of_line(&html, q.line);
-                    (q, Place::Section(anchor, chapter.map(str::to_string)))
-                })
-                .collect())
+                    all.push((q, Place::Section(anchor, chapter.map(str::to_string))));
+                }
+            }
+            Ok(all)
         }
     }
 }
@@ -940,11 +940,7 @@ pub(crate) async fn question(inv: &Invocation<'_>, store: &str) -> Result<Repres
     use crate::course::{json_repr, key, unit_kind};
     let (u, r, q) = (key(inv, "u")?, key(inv, "r")?, key(inv, "q")?);
     let (kind, file) = unit_kind(inv, store, u, r).await?;
-    let page = file
-        .page
-        .as_deref()
-        .filter(|p| p.split('/').all(crate::course::is_key));
-    let all = lift(inv, store, u, r, kind, page, file.chapter.as_deref()).await?;
+    let all = lift(inv, store, u, r, kind, &file.pages()).await?;
     let ids: Vec<String> = all.iter().map(|(q, _)| format!("`{}`", q.id)).collect();
     let Some((found, place)) = all.into_iter().find(|(x, _)| x.id == q) else {
         return Err(Error::NotFound(if ids.is_empty() {

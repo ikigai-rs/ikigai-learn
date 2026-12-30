@@ -11,7 +11,11 @@ use ikigai_core::{Capability, Error, Fallback, Iri, Kernel, Request, Verb};
 use ikigai_learn::course::{self, CAP_COURSE_READ};
 
 fn kernel() -> Kernel {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sample");
+    kernel_over("../../sample")
+}
+
+fn kernel_over(dir: &str) -> Kernel {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(dir);
     let space = Fallback::new(vec![
         Arc::new(course::space("release")),
         Arc::new(ikigai_fs::cacheable_space(root)),
@@ -261,6 +265,7 @@ fn a_chapter_unit_names_its_sections_whole_and_as_a_range() {
         serde_json::json!([
             "urn:iki:learn:unit:name:retrieval:release:id:v1",
             "urn:iki:learn:unit:name:spacing:release:id:v1",
+            "urn:iki:learn:unit:name:review:release:id:v1",
         ])
     );
 
@@ -402,4 +407,155 @@ fn the_section_template_is_keyed() {
         course::SECTION_TEMPLATE,
         "urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}"
     );
+}
+
+#[test]
+fn the_part_template_is_keyed() {
+    assert_eq!(
+        course::PART_TEMPLATE,
+        "urn:iki:learn:unit:name:{u}:release:id:{r}:part:number:{n}"
+    );
+}
+
+/// The sample's `review` unit lists two ranges from two chapters (ledger #5364): the last
+/// section of `practice/retrieval.md`, then `practice/sleep.md` whole. Each is a page of its
+/// own; the `page` form answers the first and `part:number:2` the second.
+#[test]
+fn a_unit_of_two_ranges_has_a_page_for_each() {
+    let k = kernel();
+    let base = "urn:iki:learn:unit:name:review:release:id:v1";
+    let unit = json(&k, base);
+    assert_eq!(unit["kind"], "mdbook-chapter");
+    assert_eq!(
+        unit["pages"],
+        serde_json::json!([
+            format!("{base}:form:name:page"),
+            format!("{base}:part:number:2")
+        ])
+    );
+    assert_eq!(
+        unit["forms"],
+        serde_json::json!({"page": format!("{base}:form:name:page")})
+    );
+    // The first range's chapter and range, as for a unit of one range.
+    assert_eq!(unit["chapter"], "books/learning/src/practice/retrieval.md");
+    assert_eq!(
+        unit["range"],
+        serde_json::json!({"from": "what-to-try-next", "to": null})
+    );
+
+    let (media, first) = get(&k, &format!("{base}:form:name:page"), &reader()).unwrap();
+    assert!(media.starts_with("text/html"), "{media}");
+    let (media, second) = get(&k, &format!("{base}:part:number:2"), &reader()).unwrap();
+    assert!(media.starts_with("text/html"), "{media}");
+    assert!(first.contains("id=\"what-to-try-next\"") && !first.contains("id=\"sleep-on-it\""));
+    assert!(second.contains("id=\"sleep-on-it\"") && !second.contains("id=\"what-to-try-next\""));
+    // Where each page is, in its text, and plain links between them that need no script.
+    assert!(first.contains("<p class=\"ikigai-learn-part\">Part 1 of 2</p>"));
+    assert!(second.contains("<p class=\"ikigai-learn-part\">Part 2 of 2</p>"));
+    assert!(first.contains(
+        "<a rel=\"next\" href=\"../../part/2/practice/sleep.html\">Next: part 2 of 2, Sleep on it</a>"
+    ));
+    assert!(second.contains(
+        "<a rel=\"prev\" href=\"../../../page/practice/retrieval.html\">Previous: part 1 of 2, \
+         What to try next</a>"
+    ));
+    assert!(!first.contains("rel=\"prev\"") && !second.contains("rel=\"next\""));
+    // A link from one range to the other goes to that range's page.
+    assert!(second.contains("href=\"../../../page/practice/retrieval.html#what-to-try-next\""));
+
+    // Each section's face is the page that holds it.
+    for (a, html) in [
+        (
+            "what-to-try-next",
+            format!("{base}:form:name:page#what-to-try-next"),
+        ),
+        ("sleep-on-it", format!("{base}:part:number:2#sleep-on-it")),
+        (
+            "check-in-the-morning",
+            format!("{base}:part:number:2#check-in-the-morning"),
+        ),
+    ] {
+        let s = json(
+            &k,
+            &format!("urn:iki:learn:section:unit:name:review:release:id:v1:anchor:name:{a}"),
+        );
+        assert_eq!(s["html"], html, "{a}");
+    }
+    let s = json(
+        &k,
+        "urn:iki:learn:section:unit:name:review:release:id:v1:anchor:name:sleep-on-it",
+    );
+    assert_eq!(s["source"], "books/learning/src/practice/sleep.md");
+
+    // Page 1 is the page form; there is no page 3; a deck and a unit of one range have none.
+    for iri in [
+        format!("{base}:part:number:1"),
+        format!("{base}:part:number:3"),
+        "urn:iki:learn:unit:name:retrieval:release:id:v1:part:number:2".to_string(),
+        "urn:iki:learn:unit:name:intro:release:id:v1:part:number:2".to_string(),
+    ] {
+        assert!(
+            matches!(get(&k, &iri, &reader()), Err(Error::NotFound(_))),
+            "{iri}"
+        );
+    }
+    for n in ["0", "02", "two"] {
+        assert!(
+            matches!(
+                get(&k, &format!("{base}:part:number:{n}"), &reader()),
+                Err(Error::InvalidArgument { .. })
+            ),
+            "{n}"
+        );
+    }
+    // The capability rules are the page form's, and the page is cacheable.
+    let iri = format!("{base}:part:number:2");
+    let course_only = Capability::root().attenuate([CAP_COURSE_READ]);
+    assert!(matches!(get(&k, &iri, &course_only), Err(Error::Denied(_))));
+    let request = Request::new(Verb::Source, Iri::parse(&iri).unwrap());
+    assert!(k.is_cached(&request, &reader()), "{iri}");
+}
+
+/// A release built before a unit could list ranges still reads: `tests/fixtures/before-ranges`
+/// is the `spacing` unit exactly as the builder wrote it at c6d90cf. Its unit.toml has no
+/// [[part]], its sections no `part`.
+#[test]
+fn a_release_built_before_ranges_still_reads() {
+    let k = kernel_over("tests/fixtures/before-ranges");
+    let base = "urn:iki:learn:unit:name:spacing:release:id:v1";
+    let unit = json(&k, base);
+    assert_eq!(
+        unit["pages"],
+        serde_json::json!([format!("{base}:form:name:page")])
+    );
+    assert_eq!(
+        unit["range"],
+        serde_json::json!({"from": "spacing-it-out", "to": "what-to-try-next"})
+    );
+    assert_eq!(
+        unit["questions"],
+        serde_json::json!([
+            "urn:iki:learn:question:unit:name:spacing:release:id:v1:id:plan-reviews"
+        ])
+    );
+    let s = json(
+        &k,
+        "urn:iki:learn:section:unit:name:spacing:release:id:v1:anchor:name:a-worked-example",
+    );
+    assert_eq!(s["html"], format!("{base}:form:name:page#a-worked-example"));
+    let q = json(
+        &k,
+        "urn:iki:learn:question:unit:name:spacing:release:id:v1:id:plan-reviews",
+    );
+    assert_eq!(
+        q["provenance"]["section"],
+        "urn:iki:learn:section:unit:name:spacing:release:id:v1:anchor:name:a-worked-example"
+    );
+    let (_, page) = get(&k, &format!("{base}:form:name:page"), &reader()).unwrap();
+    assert!(page.contains("id=\"spacing-it-out\""));
+    assert!(matches!(
+        get(&k, &format!("{base}:part:number:2"), &reader()),
+        Err(Error::NotFound(_))
+    ));
 }

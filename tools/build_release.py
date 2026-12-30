@@ -16,6 +16,7 @@ and for an `mdbook-chapter` unit (tools/chapter.py), with mdBook at the pinned v
 
     {out}/{release}/unit/{unit}/unit.toml           the kind, mdBook version, theme, page
     {out}/{release}/unit/{unit}/page/               the chapter's page and sidebar
+    {out}/{release}/unit/{unit}/part/{n}/           page n of a unit of several ranges
     {out}/{release}/assets/{course}/{first-unit}/  shared files for one book
     {out}/{release}/unit/{unit}/sections.json       one entry per heading anchor kept
 
@@ -261,9 +262,12 @@ def chapter_files(unit, spec, course_dir, book):
     which the build copies whole. Check all potential assets before mdBook runs, even
     though only those used by the finished page or named in assets will ship."""
     book_dir, config, src, chapters = book
-    chapter_path = Path(os.path.normpath((src / spec["chapter"]).absolute()))
-    included = [path for _, _, path in chapter.includes(chapter_path)]
-    markdown = [chapter_path] + [p for p in included if p.is_file()]
+    chapter_paths = list(dict.fromkeys(
+        Path(os.path.normpath((src / rng["chapter"]).absolute()))
+        for rng in chapter.unit_ranges(unit, spec)))
+    included = [path for chapter_path in chapter_paths
+                for _, _, path in chapter.includes(chapter_path)]
+    markdown = list(dict.fromkeys(chapter_paths + [p for p in included if p.is_file()]))
     # Check each link before walk enters it and before copytree loses its origin.
     others = []
     for path in walk(book_dir):
@@ -274,7 +278,7 @@ def chapter_files(unit, spec, course_dir, book):
             )
         others.append(path)
     published = markdown + [p for p in others if p.suffix.lower() not in (".md", ".markdown")]
-    return [chapter_path] + included + others, published, markdown
+    return chapter_paths + included + others, published, markdown
 
 
 def rel(path, course_dir):
@@ -525,25 +529,39 @@ def check_sources(course_dir, manifest, order, books):
     return found
 
 
+def unit_pages(unit_out):
+    """A built chapter unit's pages in order, each (path relative to the unit, its chapter's
+    source path in the course): its page, then each [[part]]'s (ledger #5364)."""
+    unit_toml_ = tomllib.loads((unit_out / "unit.toml").read_text("utf-8"))
+    return [(page["page"], page["chapter"]) for page in [unit_toml_] + unit_toml_.get("part", [])]
+
+
 def built_questions(unit, unit_out, spec):
-    """The questions the lift reads from a built unit: a deck's assembled.md, or a chapter
-    page's <main> with no fence handling (a fence in HTML is text)."""
-    if spec["kind"] == "mdbook-chapter":
-        unit_toml_ = tomllib.loads((unit_out / "unit.toml").read_text("utf-8"))
-        page = (unit_out / unit_toml_["page"]).read_text("utf-8")
+    """The questions the lift reads from a built unit: a deck's assembled.md, or each chapter
+    page's <main> with no fence handling (a fence in HTML is text). A chapter's question
+    carries the source path of its range's chapter, as `chapter`."""
+    if spec["kind"] != "mdbook-chapter":
+        try:
+            return directive.parse(unit, (unit_out / "assembled.md").read_text("utf-8"), True)
+        except directive.DirectiveError as e:
+            raise Refusal(f"The unit {unit!r} builds a malformed question into its assembled.md "
+                          f"at line {e.line}: {e.message}") from None
+    found = []
+    for name, source in unit_pages(unit_out):
+        page = (unit_out / name).read_text("utf-8")
         start = page.find("<main")
         start = 0 if start < 0 else start
         end = page.find("</main>", start)
         text, offset = page[start:end if end >= 0 else len(page)], page[:start].count("\n")
-        name, fences = unit_toml_["page"], False
-    else:
-        text, offset, name, fences = (unit_out / "assembled.md").read_text("utf-8"), 0, \
-            "assembled.md", True
-    try:
-        return directive.parse(unit, text, fences)
-    except directive.DirectiveError as e:
-        raise Refusal(f"The unit {unit!r} builds a malformed question into its {name} at line "
-                      f"{e.line + offset}: {e.message}") from None
+        try:
+            questions = directive.parse(unit, text, False)
+        except directive.DirectiveError as e:
+            raise Refusal(f"The unit {unit!r} builds a malformed question into its {name} at "
+                          f"line {e.line + offset}: {e.message}") from None
+        for q in questions:
+            q["chapter"] = source
+        found += questions
+    return found
 
 
 def check_built(root, manifest, order, found, used):
@@ -558,12 +576,15 @@ def check_built(root, manifest, order, found, used):
         if spec["kind"] != "mdbook-chapter":
             continue
         for q in questions:
-            at = (spec["path"], spec["chapter"], q["id"])
+            at = (q["chapter"], q["id"])
             if at in owner:
                 line = next((sq["line"] for f, sq in found[unit][1] if sq["id"] == q["id"]),
                             q["line"])
+                # The chapter as the unit names it, relative to the book's source directory.
+                name = next(rng["chapter"] for rng in chapter.unit_ranges(unit, spec)
+                            if q["chapter"].endswith("/" + rng["chapter"]))
                 raise Refusal(
-                    f"The question {q['id']!r} at line {line} of {spec['chapter']} falls in "
+                    f"The question {q['id']!r} at line {line} of {name} falls in "
                     f"both the unit {owner[at]!r} and the unit {unit!r}, and two units of one "
                     "page never share a question: set their ranges (from, to) so they do not "
                     "overlap.")
@@ -593,11 +614,15 @@ def check_built(root, manifest, order, found, used):
 FROM = re.compile(r"^<!-- @from [^\n]*-->[ \t]*$", re.MULTILINE)
 
 
-def generated(unit_out, path, page):
+def generated(unit_out, path, pages):
     if path == unit_out / "unit.toml":
         return True
-    if page is not None:
-        return (path == unit_out / "page" / "toc.html"
+    if pages:
+        # Each page's mdBook output sits under page/ or part/{n}/, with its toc.html.
+        names = [page.relative_to(unit_out).parts for page in pages]
+        folders = {unit_out.joinpath(*(name[:2] if name[0] == "part" else name[:1]))
+                   for name in names}
+        return (path in {folder / "toc.html" for folder in folders}
                 or re.fullmatch(r"favicon-[0-9a-f]{8}\.(svg|png)", path.name) is not None)
     return False
 
@@ -624,20 +649,20 @@ def check_release_text(root, manifest, order, keys_of, used):
             continue
         spec = manifest["unit"][unit]
         questions = [("", q) for q in built_questions(unit, unit_out, spec)]
-        page = None
+        pages = set()
         if spec["kind"] == "mdbook-chapter":
-            page = unit_out / tomllib.loads((unit_out / "unit.toml").read_text("utf-8"))["page"]
+            pages = {unit_out / name for name, _ in unit_pages(unit_out)}
         texts = []
         for path in sorted(unit_out.rglob("*")) + sorted(used.get(unit, ())) + manifest_files:
             suffix = path.suffix.lower()
             parts = set(path.relative_to(root).parts[3:-1])
             if not path.is_file() or suffix not in TEXT_SUFFIXES | PAGE_SUFFIXES \
-                    or parts & RENDERER_ASSETS or generated(unit_out, path, page):
+                    or parts & RENDERER_ASSETS or generated(unit_out, path, pages):
                 continue
             text = read_text(path)
             if text is None:
                 continue
-            if path == page:
+            if path in pages:
                 text = page_text(text)
             elif path == unit_out / "assembled.md":
                 text = FROM.sub("", text)
@@ -762,11 +787,10 @@ def build(course_dir, release, out_dir, pdf):
             if unit in books:
                 unit_out.mkdir(parents=True)
                 book_assets = shared.setdefault(books[unit][0].resolve(), assets / unit)
-                page, source, used[unit] = chapter.build_chapter(
+                pages, used[unit] = chapter.build_chapter(
                     unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit],
                     book_assets, published[unit], linked[unit], leads)
-                (unit_out / "unit.toml").write_text(
-                    chapter.unit_toml(spec, theme, page, source), "utf-8")
+                (unit_out / "unit.toml").write_text(chapter.unit_toml(theme, pages), "utf-8")
                 check_self_contained(unit, unit_out, used[unit])
                 continue
             deck = scratch / "unit" / unit
