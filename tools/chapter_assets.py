@@ -56,17 +56,26 @@ LINKS = {"a", "area", "link", "image", "feimage", "use", "script"}
 SVG_URLS = {"fill", "stroke", "filter", "mask", "clip-path"}
 
 
-def module_urls(data, all_specifiers=False):
+def module_urls(data, include_static_bare=False):
     """Literal imports, ignoring comments and strings containing examples."""
-    previous = before = None
+    previous = before = dynamic = None
     for kind, value in JavascriptLexer().get_tokens(data):
         if kind in Comment or kind in Whitespace:
             continue
-        if previous in ("import", "from") or (before, previous) == ("import", "("):
-            if (kind in (String.Single, String.Double) and
-                    (all_specifiers or value.startswith(('"./', "'./", '"../', "'../")))):
-                yield value[1:-1]
-        before, previous = previous, value
+        # A string followed by an operator is only the start of a computed path.
+        if dynamic is not None:
+            if value in (")", ","):
+                yield dynamic
+            dynamic = None
+        if kind in (String.Single, String.Double):
+            url = value[1:-1]
+            relative_path = url.startswith(("./", "../"))
+            if previous in ("import", "from") and (include_static_bare or relative_path):
+                yield url
+            elif (before, previous) == ("import", "(") and relative_path:
+                dynamic = url
+        # Property calls, including optional chaining, are ordinary methods.
+        before, previous = previous, None if previous == "." else value
 
 
 def srcset(value, relocate):
@@ -337,7 +346,7 @@ def publish(out, page, local, shared, named, src, navigate):
                 document.read_text("utf-8", errors="replace"))
         elif suffix in (".js", ".mjs"):
             for url in module_urls(document.read_text("utf-8", errors="replace"),
-                                   all_specifiers=True):
+                                   include_static_bare=True):
                 target = (document.parent / unquote(urlsplit(url).path)).resolve()
                 if (not url.startswith(("./", "../")) or
                         not target.is_relative_to(out) or not target.is_file()):

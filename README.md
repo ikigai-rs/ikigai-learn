@@ -296,8 +296,10 @@ would resolve relative to the unit page. The builder refuses literal relative im
 of existing files in inline module scripts and iframe loads of local directories. Move
 the import into a separate script; literal relative imports in shared scripts are followed.
 The builder refuses import maps and XML stylesheet processing instructions; use direct
-module paths and document stylesheet links instead. A literal shared script import must use a
-relative path to an existing file; list targets of computed imports in `assets`. The builder follows references in shared XHTML.
+module paths and document stylesheet links instead. In shared scripts, static imports and re-exports
+must use relative paths to existing files. The builder follows literal relative paths in
+dynamic imports, ignores bare names such as `import("node:fs")` and leaves computed
+paths to the author. List their targets in `assets`. The builder follows references in shared XHTML.
 It refuses links to local folders: point them and directory frames at a file such as
 `folder/index.html`. Missing local references that do not identify
 a chapter or an omitted heading remain unchanged.

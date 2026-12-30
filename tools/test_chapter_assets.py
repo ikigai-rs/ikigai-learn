@@ -22,13 +22,13 @@ class ChapterAssets(unittest.TestCase):
         (self.out / 'toc.html').write_text('')
         self.page = self.out / 'page.html'
 
-    def build(self, markup, files=None):
+    def build(self, markup, files=None, named=()):
         self.page.write_text(markup)
         for name, content in (files or {}).items():
             path = self.out / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
-        assets.publish(self.out, self.page, self.local, self.shared, [], self.out, None)
+        assets.publish(self.out, self.page, self.local, self.shared, named, self.out, None)
         return (self.local / 'page.html').read_text()
 
     def test_roots(self):
@@ -69,6 +69,35 @@ class ChapterAssets(unittest.TestCase):
     def test_bare_shared_module_import(self):
         with self.assertRaisesRegex(assets.AssetError, 'imports.*package.*main.js.*relative path'):
             self.build('<script>const path_to_root = "";</script><script type="module" src="main.js"></script>', {'main.js': 'import "package";'})
+
+    def test_computed_imports_with_named_assets(self):
+        for prefix in ("./", "./lang-"):
+            with self.subTest(prefix=prefix):
+                self.shared = self.base / ("lang" if "lang" in prefix else "plain")
+                target = prefix[2:] + "en.js"
+                self.build('<script>const path_to_root = "";</script><script src="x.js"></script>',
+                           {"x.js": f'import("{prefix}" + n + ".js")', target: "export default 1"},
+                           named=[target])
+                self.assertTrue((self.shared / target).is_file())
+
+    def test_import_methods_and_dynamic_bare_names(self):
+        for index, code in enumerate(('System.import("lit")', 'this.import("lit")', 'a?.import("b")',
+                     'if (inNode) await import("node:fs")', 'obj.import("./missing.js")')):
+            with self.subTest(code=code):
+                self.shared = self.base / str(index)
+                self.build('<script>const path_to_root = "";</script><script src="x.js"></script>',
+                           {"x.js": code})
+
+    def test_dynamic_literal_with_options(self):
+        self.build('<script>const path_to_root = "";</script><script src="x.js"></script>',
+                   {"x.js": 'import("./data.json" /* type */, {with: {type: "json"}})',
+                    "data.json": "{}"})
+        self.assertTrue((self.shared / "data.json").is_file())
+
+    def test_bare_reexport(self):
+        with self.assertRaisesRegex(assets.AssetError, 'imports.*package.*x.js.*relative path'):
+            self.build('<script>const path_to_root = "";</script><script src="x.js"></script>',
+                       {"x.js": 'export * from "package"'})
 
     def test_svg_stylesheet(self):
         with self.assertRaisesRegex(assets.AssetError, "XML stylesheet instruction.*image.svg.*stylesheet"):
