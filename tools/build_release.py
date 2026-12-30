@@ -205,11 +205,26 @@ RENDERER_ASSETS = {"assets", "fonts", "css"}
 
 
 def walk(top):
-    """Every path under top, symlinks included and not followed, in a stable order."""
-    for root, dirs, files in os.walk(top, followlinks=False):
-        dirs.sort()
-        for name in sorted(dirs) + sorted(files):
-            yield Path(root) / name
+    """Every path under top, in a stable order, entering a linked directory as shutil.copytree
+    does when it copies a unit. Each real directory is entered once, so a link loop ends."""
+    seen = set()
+
+    def visit(where):
+        try:
+            st = os.stat(where)
+            names = sorted(os.listdir(where))
+        except OSError:
+            return
+        if (st.st_dev, st.st_ino) in seen:
+            return
+        seen.add((st.st_dev, st.st_ino))
+        for name in names:
+            path = Path(where) / name
+            yield path
+            if path.is_dir():
+                yield from visit(path)
+
+    yield from visit(top)
 
 
 def deck_files(deck_dir):
@@ -228,13 +243,14 @@ def deck_files(deck_dir):
 
 def chapter_files(spec, course_dir, book):
     """(every file a chapter unit can read, the ones it publishes as text, its Markdown):
-    the chapter, each file it includes at any depth, and everything in the book's src/, which
-    mdBook copies into the page, every file but the other chapters' Markdown."""
+    the chapter, each file it includes at any depth, and everything in the book's directory,
+    which the build copies whole: additional-css and -js, theme/ and src/, whose files mdBook
+    copies into the page, every file but the other chapters' Markdown."""
     book_dir, config, src, title = book
     chapter_path = Path(os.path.normpath((src / spec["chapter"]).absolute()))
     included = [path for _, _, path in chapter.includes(chapter_path)]
     markdown = [chapter_path] + [p for p in included if p.is_file()]
-    others = list(walk(src))
+    others = list(walk(book_dir))
     published = markdown + [p for p in others if p.suffix.lower() not in (".md", ".markdown")]
     return [chapter_path] + included + others, published, markdown
 
@@ -245,18 +261,37 @@ def rel(path, course_dir):
     return path.relative_to(course).as_posix() if path.is_relative_to(course) else str(path)
 
 
+def within(path, top):
+    """True when path, resolved, is top or lies under it. Each parent is compared with top as
+    a file, never as text, so a file system that ignores case (`SEALED/` on a Mac) is no way
+    around it."""
+    try:
+        real = Path(path).resolve()
+    except (OSError, RuntimeError):
+        return False
+    for parent in [real, *real.parents]:
+        try:
+            if os.path.samefile(parent, top):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def check_not_sealed(unit, spec, files, course_dir):
     """Refuse a unit that holds or sits in sealed/, or reads any file whose resolved path is
     under it: an include, a symlink, a slide or an extra file."""
-    sealed = (course_dir / SEALED_ROOT).resolve()
-    where = (course_dir / spec["path"]).resolve()
-    if where.is_relative_to(sealed) or sealed.is_relative_to(where):
+    sealed = course_dir / SEALED_ROOT
+    if not sealed.exists():
+        return
+    where = course_dir / spec["path"]
+    if within(where, sealed) or within(sealed, where):
         raise Refusal(
             f"The unit {unit!r} has path {spec['path']!r}, which holds or sits in the sealed "
             f"path {SEALED_ROOT.as_posix()}/, and a renderer would read its keys: move the "
             "unit so neither holds the other.")
     for path in files:
-        if path.resolve().is_relative_to(sealed):
+        if within(path, sealed):
             raise Refusal(
                 f"The unit {unit!r} reads {rel(path, course_dir)}, which is or leads to a file "
                 f"under the sealed path {SEALED_ROOT.as_posix()}/, and nothing there is ever "
@@ -264,9 +299,11 @@ def check_not_sealed(unit, spec, files, course_dir):
 
 
 def read_text(path):
+    """A file's text for the key match. A file that is not UTF-8 is still read: each byte
+    that is not decodes to U+FFFD, and the rest is matched."""
     try:
-        return path.read_text("utf-8")
-    except (OSError, UnicodeDecodeError):
+        return path.read_bytes().decode("utf-8", errors="replace")
+    except OSError:
         return None
 
 

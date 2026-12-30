@@ -312,6 +312,26 @@ key_checks = [
      + SEALED_IN),
     (link("units/intro/slides/01-welcome.md", "../../../sealed/keys/intro.toml"), None,
      "build_release: The unit 'intro' reads units/intro/slides/01-welcome.md, " + SEALED_IN),
+    # Third round, 1: a link in the book outside src/ (an extra style sheet, a theme
+    # template), and a link in src/ to an ordinary directory that holds a link to a key.
+    (both(link("books/learning/extra.css", "../../sealed/keys/spacing.toml"),
+          lambda course: (course / "books" / "learning" / "book.toml").write_text(
+              (course / "books" / "learning" / "book.toml").read_text()
+              + '\n[output.html]\nadditional-css = ["extra.css"]\n')), None,
+     "build_release: The unit 'retrieval' reads books/learning/extra.css, " + SEALED_IN),
+    (link("books/learning/theme/head.hbs", "../../../sealed/keys/spacing.toml"), None,
+     "build_release: The unit 'retrieval' reads books/learning/theme/head.hbs, " + SEALED_IN),
+    (both(link("notes/key.txt", "../sealed/keys/spacing.toml"),
+          link("books/learning/src/practice/notes", "../../../../notes")), None,
+     "build_release: The unit 'retrieval' reads books/learning/src/practice/notes/key.txt, "
+     + SEALED_IN),
+    (both(link("notes/key.txt", "../sealed/keys/intro.toml"),
+          link("units/intro/slides/notes", "../../../notes")), None,
+     "build_release: The unit 'intro' reads units/intro/slides/notes/key.txt, " + SEALED_IN),
+    # A link loop is walked once and ends.
+    (both(link("units/intro/slides/loop", "."),
+          link("units/intro/slides/notes", "../../../sealed/keys")), None,
+     "build_release: The unit 'intro' reads units/intro/slides/notes, " + SEALED_IN),
     (both(lambda course: shutil.copytree(course / "units" / "intro", course / "sealed" / "intro"),
           edit_manifest('path = "units/intro"', 'path = "sealed/intro"')), None,
      "build_release: The unit 'intro' has path 'sealed/intro', which holds or sits in the sealed "
@@ -666,6 +686,28 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ids == ["first-habit", "after-fence"], ids
     assert not list((Path(tmp) / "out").rglob("*.toml.keys")), "no key file in the release"
     assert not list((Path(tmp) / "out").rglob("sealed")), "nothing sealed in the release"
+
+# Nothing under sealed/ is read on a file system that ignores case either (a Mac): the
+# sealed check compares each parent as a file, never as text. Here os.path.samefile is made
+# to ignore case, as it does on such a file system.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    real_samefile = os.path.samefile
+    os.path.samefile = lambda a, b: str(Path(a)).casefold() == str(Path(b)).casefold()
+    try:
+        for read in ("units/intro/slides/../../../SEALED/keys/intro.toml",
+                     "books/learning/src/../../../Sealed/keys/spacing.toml"):
+            try:
+                builder.check_not_sealed("intro", {"path": "units/intro"}, [course / read], course)
+            except builder.Refusal as e:
+                assert "which is or leads to a file under the sealed path sealed/" in str(e), e
+            else:
+                raise AssertionError(f"not refused: {read}")
+        builder.check_not_sealed("intro", {"path": "units/intro"},
+                                 [course / "units/intro/slides/01-welcome.md"], course)
+    finally:
+        os.path.samefile = real_samefile
 
 # The contrast arithmetic, against values WCAG's own examples give.
 assert round(chapter.ratio(chapter.parse_color("#000"), chapter.parse_color("#fff")), 2) == 21.0
