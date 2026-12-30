@@ -262,7 +262,8 @@ For example, in the spacing range above, `#retrieval-practice` leads to
 heading, footnote or author-supplied ID stays local. A file mdBook copies, including
 an HTML attachment, still ships with the release. A relative link inside the book
 that matches no chapter, file or local target stops the build and names the page
-and link. Without `published`, the first link that needs it stops the build
+and link. For a page on another site or Book, use its full HTTPS address.
+Without `published`, the first link that needs it stops the build
 and the message names the unit and rendered link. A unit without such links needs
 no address.
 

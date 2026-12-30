@@ -80,13 +80,15 @@ class ChapterLinks(unittest.TestCase):
     def test_unresolved_links(self):
         (self.src / "hidden.md").write_text("# Hidden\n")
         for link, rendered in (("hidden.md", "hidden.html"), ("lost.html", "lost.html"),
+                               ("gonk/index.html", "gonk/index.html"),
                                ("#absent", "#absent"), ("lesson.html#missing", "lesson.html#missing")):
             with self.subTest(link=link):
                 with self.assertRaises(builder.Refusal) as error:
                     self.build(f"[Read]({link})", "\n<!--\n- [Hidden](hidden.md)\n-->\n")
                 self.assertEqual(str(error.exception),
                                  f"The unit 'lesson' has an unresolved link {rendered!r} in 'lesson.html': "
-                                 "link to a chapter, a file in the book or a heading on this page.")
+                                 "link to a chapter, a file in the book or a heading on this page; "
+                                 "for a page on another site or Book, use its full https:// address.")
                 self.assertFalse(self.out.exists())
 
     def test_file_address(self):

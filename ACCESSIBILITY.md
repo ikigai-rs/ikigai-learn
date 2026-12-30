@@ -157,6 +157,7 @@ and this file will say what has not been tested.
   `published` or change the link. The invalid-address refusal names the unit and the
   required HTTPS format. `tools/test_build_release.py` pins both sentences and the
   description. An unresolved link names the page and link and lists valid targets.
+  It suggests a full HTTPS address for a page on another site or Book.
   A file address prompts the author to use the book directory. An unused book
   table or unknown field names the setting and suggests a correction.
   `tools/test_chapter_links.py` pins these sentences and checks the description

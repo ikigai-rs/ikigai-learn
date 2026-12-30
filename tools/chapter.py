@@ -450,7 +450,8 @@ def chapter_links(chapters, out, page, text, omitted, published, where):
         if target is None or (target == page and fragment and fragment not in targets):
             raise chapter_assets.AssetError(
                 f"has an unresolved link {url!r} in {page.as_posix()!r}: "
-                "link to a chapter, a file in the book or a heading on this page."
+                "link to a chapter, a file in the book or a heading on this page; "
+                "for a page on another site or Book, use its full https:// address."
             )
         suffix = url.strip()[len(link.path):]
         if target == page and fragment not in omitted:
