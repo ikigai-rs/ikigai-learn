@@ -576,6 +576,35 @@ chapter_checks += [
 ]
 
 
+def outside_asset(kind):
+    def edit(course):
+        src = course / "books/learning/src/practice"
+        outside = course.parent / "outside"
+        outside.mkdir()
+        (outside / "image.svg").write_text("<svg>outside the course</svg>")
+        (outside / "sheet.css").write_text("/* outside the course */")
+        if kind == "folder":
+            (src / "linked").symlink_to(outside, target_is_directory=True)
+            markup = '<img src="linked/image.svg" alt="Example">'
+        elif kind == "import":
+            (src / "linked").symlink_to(outside / "sheet.css")
+            (src / "local.css").write_text('@import "linked";')
+            markup = '<link rel="stylesheet" href="local.css">'
+        else:
+            (src / "linked").symlink_to(outside / "image.svg")
+            markup = '<img src="linked" alt="Example">'
+        insert_chapter("## Spacing it out\n", markup + "\n\n")(course)
+    return edit
+
+
+chapter_checks += [
+    (outside_asset(kind), None,
+     "build_release: The unit 'retrieval' has a link at 'books/learning/src/practice/linked' "
+     "that leaves the course directory: move the target inside the course or remove the link.")
+    for kind in ("file", "folder", "import")
+]
+
+
 def builder_is_url(value):
     spec = importlib.util.spec_from_file_location("build_release_url", HERE / "build_release.py")
     module = importlib.util.module_from_spec(spec)

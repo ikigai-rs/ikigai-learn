@@ -243,7 +243,7 @@ def deck_files(deck_dir):
     return found
 
 
-def chapter_files(spec, course_dir, book):
+def chapter_files(unit, spec, course_dir, book):
     """(every file a chapter unit can read, the ones it publishes as text, its Markdown):
     the chapter, each file it includes at any depth, and everything in the book's directory,
     which the build copies whole. Check all potential assets before mdBook runs, even
@@ -252,7 +252,15 @@ def chapter_files(spec, course_dir, book):
     chapter_path = Path(os.path.normpath((src / spec["chapter"]).absolute()))
     included = [path for _, _, path in chapter.includes(chapter_path)]
     markdown = [chapter_path] + [p for p in included if p.is_file()]
-    others = list(walk(book_dir))
+    # Check each link before walk enters it and before copytree loses its origin.
+    others = []
+    for path in walk(book_dir):
+        if path.is_symlink() and not within(path, course_dir):
+            raise Refusal(
+                f"The unit {unit!r} has a link at {rel(path, course_dir)!r} that leaves the "
+                "course directory: move the target inside the course or remove the link."
+            )
+        others.append(path)
     published = markdown + [p for p in others if p.suffix.lower() not in (".md", ".markdown")]
     return [chapter_path] + included + others, published, markdown
 
@@ -467,7 +475,7 @@ def check_sources(course_dir, manifest, order, books):
         spec = manifest["unit"][unit]
         where = course_dir / spec["path"]
         if spec["kind"] == "mdbook-chapter":
-            files, published, markdown = chapter_files(spec, course_dir, books[unit])
+            files, published, markdown = chapter_files(unit, spec, course_dir, books[unit])
         else:
             files = published = deck_files(where)
             markdown = [p for p in files if p.suffix in (".md", ".markdown") and p.is_file()]
