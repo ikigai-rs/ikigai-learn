@@ -5,6 +5,7 @@ set to the commit installed there:
 
     LECTERN_COMMIT=<commit> VENV/bin/python tools/test_build_release.py
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -688,6 +689,46 @@ with tempfile.TemporaryDirectory() as tmp:
                 url = re.search(rf'([./a-z-]+/{re.escape(name)})', page.read_text())[1]
                 assert (page.parent / url).resolve() == (loader.parent / "practice" / name).resolve()
                 assert (page.parent / url).is_file()
+
+# Reproduce the Book's run.js lookup at both depths in the same release.
+def script_book(course):
+    shutil.copytree(SAMPLE / "books", course / "books")
+    src = course / "books/learning/src"
+    (src / "wasm").mkdir()
+    (src / "wasm/book_wasm.js").write_text("export const ready = true;")
+    (src / "run.js").write_text(
+        'const root = new URL(path_to_root || "./", document.baseURI);\n'
+        'import(new URL("wasm/book_wasm.js", root)).then(m => window.ready = m.ready);')
+    manifest = ('format = "urn:iki:learn:manifest:v1"\nname = "scripts"\n'
+                '[[module]]\nname = "reading"\nunits = ["nested", "root"]\n')
+    for unit, name, prefix in (("nested", "practice/retrieval.md", "../"), ("root", "README.md", "")):
+        (src / name).write_text(f'# Test\n\n<script src="{prefix}run.js"></script>\n')
+        manifest += (f'[unit.{unit}]\nkind = "mdbook-chapter"\npath = "books/learning"\n'
+                     f'chapter = "{name}"\nassets = ["wasm/book_wasm.js"]\n')
+    (course / "course.toml").write_text(manifest)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    script_book(course)
+    builder.build(course, "v1", Path(tmp) / "out", False)
+    release = Path(tmp) / "out/v1"
+    for unit, name in (("nested", "practice/retrieval.html"), ("root", "index.html")):
+        directory = release / "unit" / unit / "page"
+        page = directory / name
+        html = page.read_text()
+        root = re.search(r'const path_to_root = "([^"]*)"', html)[1]
+        assert root.endswith("/") and (page.parent / root / "wasm/book_wasm.js").is_file(), root
+        nav = re.search(r'const mdbook_navigation_root = "([^"]*)"', html)[1]
+        script = re.search(r'<script src="([^"]*toc-\w+.js)"', html)[1]
+        toc = page.parent / script
+        assert toc.stem == "toc-" + hashlib.sha256(toc.read_bytes()).hexdigest()[:8]
+        assert "path_to_root" not in toc.read_text()
+        assert "mdbook_navigation_root + href" in toc.read_text()
+        href = re.search(r'<a href="([^"]+)"', toc.read_text())[1]
+        assert (page.parent / nav / href).resolve() == page.resolve()
+        assert f'href="{name}"' in (directory / "toc.html").read_text()
+
 
 # Measure a chapter-only release using the same input on both sides of the change.
 # The kernel is a fixed-size stand-in, not a copy of the ikigai Book.

@@ -1,4 +1,5 @@
 """Relocate mdBook loads while keeping each unit's navigation beside its page."""
+import hashlib
 import os
 import re
 import shutil
@@ -118,6 +119,27 @@ class Page(HTMLParser):
 ATTRIBUTE = re.compile(r'''\s+([^\s=/>]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)''')
 
 
+def page_roots(text, root, out):
+    """Keep the pinned renderer's two sidebar lookups relative to the unit."""
+    text = re.sub(r'const path_to_root = "((?:\.\./)*)";',
+                  rf'const mdbook_navigation_root = "\1";\n            const path_to_root = "{root}/";',
+                  text, count=1)
+    match = re.search(r'<script src="(?:\.\./)*(toc(?:-[0-9a-f]{8})?\.js)"></script>', text)
+    if match:
+        script = out / match[1]
+        # Only edit the renderer expressions, never the embedded chapter title.
+        code = script.read_text("utf-8").replace(
+            "\n                link.href = path_to_root + href;",
+            "\n                link.href = mdbook_navigation_root + href;"
+        ).replace("\n                && path_to_root === ''", "\n                && mdbook_navigation_root === ''")
+        if script.name != "toc.js":
+            digest = hashlib.sha256(code.encode("utf-8")).hexdigest()[:8]
+            script = out / f"toc-{digest}.js"
+            text = text[:match.start(1)] + script.name + text[match.end(1):]
+        script.write_text(code, "utf-8")
+    return text
+
+
 def publish(out, page, local, shared, named, src):
     """Walk from the cut page and explicit script dependencies, never from a directory."""
     # toc.js computes links from the document, but the no-script iframe needs its own
@@ -154,7 +176,10 @@ def publish(out, page, local, shared, named, src):
         destination = folder / document.relative_to(out)
         destination.parent.mkdir(parents=True, exist_ok=True)
         if folder == local:
-            text = Page(relocate).render(document.read_text("utf-8"))
+            text = document.read_text("utf-8")
+            if document == page:
+                text = page_roots(text, relative(shared, destination.parent), out)
+            text = Page(relocate).render(text)
             destination.write_text(text, "utf-8")
             continue
 
