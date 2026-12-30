@@ -5,7 +5,9 @@ set to the commit installed there:
 
     LECTERN_COMMIT=<commit> VENV/bin/python tools/test_build_release.py
 """
+import hashlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -522,6 +524,86 @@ key_checks = [
 ]
 chapter_checks += key_checks
 
+# Script-only assets are source-relative files. Refuse bad declarations before publishing.
+def chapter_assets(value):
+    return edit_manifest("[unit.spacing]", f"[unit.spacing]\nassets = {value}")
+
+
+chapter_checks += [
+    (write(f"books/learning/src/{name}", "private draft"), None,
+     f"build_release: The unit 'retrieval' has a source file at {name!r} that replaces "
+     "an mdBook page: rename the source file.")
+    for name in ("toc.html", "practice/retrieval.html")
+] + [
+    (chapter_assets(f'["{name}"]'), None,
+     f"build_release: The unit 'spacing' names the asset {name!r}, which is not a file inside "
+     "the book's source directory: fix the path or remove it from assets.")
+    for name in ("missing.wasm", "../book.toml", "practice", "https://example.org/kernel.wasm")
+] + [
+    (both(link("books/learning/src/link.wasm", "../book.toml"), chapter_assets('["link.wasm"]')),
+     None, "build_release: The unit 'spacing' names the asset 'link.wasm', which is not a file "
+     "inside the book's source directory: fix the path or remove it from assets."),
+    (both(write("books/learning/src/remote.css", "p {background: url(https://example.org/a)}"),
+          chapter_assets('["remote.css"]')), None,
+     "build_release: The unit 'spacing' builds a page that loads https://example.org/a from "
+     "another host, and a release must be self-contained: remove that load or use a relative "
+     "path to a file in the book."),
+    (chapter_assets('"kernel.wasm"'), None,
+     "build_release: The unit 'spacing' needs a list of asset paths: set assets to an array of "
+     "file names relative to the book's source directory."),
+    (chapter_assets('["practice/retrieval.md"]'), None,
+     "build_release: The unit 'spacing' names the asset 'practice/retrieval.md', which mdBook "
+     "did not build as an asset: name a file mdBook copies or remove it from assets."),
+]
+
+
+
+def unsupported_load(course):
+    src = course / "books/learning/src/practice"
+    (src / "x.js").write_text("export default 1")
+    (src / "folder").mkdir()
+    (src / "folder/index.html").write_text("A frame")
+
+
+chapter_checks += [
+    (both(unsupported_load, insert_chapter("## Spacing it out\n", markup + "\n\n")), None,
+     f"build_release: The unit 'retrieval' loads {url!r} in 'practice/retrieval.html', which "
+     "the builder cannot relocate: link directly to a file or use a separate script.")
+    for markup, url in (
+        ('<script type="module">import "./x.js"</script>', "./x.js"),
+        ('<iframe src="folder/"></iframe>', "folder/"),
+    )
+]
+
+
+def outside_asset(kind):
+    def edit(course):
+        src = course / "books/learning/src/practice"
+        outside = course.parent / "outside"
+        outside.mkdir()
+        (outside / "image.svg").write_text("<svg>outside the course</svg>")
+        (outside / "sheet.css").write_text("/* outside the course */")
+        if kind == "folder":
+            (src / "linked").symlink_to(outside, target_is_directory=True)
+            markup = '<img src="linked/image.svg" alt="Example">'
+        elif kind == "import":
+            (src / "linked").symlink_to(outside / "sheet.css")
+            (src / "local.css").write_text('@import "linked";')
+            markup = '<link rel="stylesheet" href="local.css">'
+        else:
+            (src / "linked").symlink_to(outside / "image.svg")
+            markup = '<img src="linked" alt="Example">'
+        insert_chapter("## Spacing it out\n", markup + "\n\n")(course)
+    return edit
+
+
+chapter_checks += [
+    (outside_asset(kind), None,
+     "build_release: The unit 'retrieval' has a link at 'books/learning/src/practice/linked' "
+     "that leaves the course directory: move the target inside the course or remove the link.")
+    for kind in ("file", "folder", "import")
+]
+
 
 def builder_is_url(value):
     spec = importlib.util.spec_from_file_location("build_release_url", HERE / "build_release.py")
@@ -566,6 +648,9 @@ with tempfile.TemporaryDirectory() as tmp:
 loads = [
     '<script src="https://cdn.example/reveal.js"></script>',
     '<link rel="stylesheet" href="//cdn.example/reveal.css">',
+    '<img srcset="local.png 1x, https://cdn.example/large.png 2x">',
+    '<video poster="//cdn.example/poster.png"></video>',
+    '<image xlink:href="https://cdn.example/photo.jpg"/>',
     "import mermaid from 'https://cdn.example/mermaid.mjs';",
     "body { background: url(https://cdn.example/bg.png) }",
     "![a chart](https://cdn.example/chart.png)",
@@ -585,6 +670,211 @@ for load in loads:
 with tempfile.TemporaryDirectory() as tmp:
     (Path(tmp) / "index.html").write_text('<a href="https://example.org/">a link</a> <script src="reveal/reveal.js"></script>')
     builder.check_self_contained("intro", Path(tmp))
+
+# Exercise a nested page, CSS imports and script-only files together. Resolve the URLs
+# after moving the release, including the no-script sidebar's link back to this unit.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    src = course / "books/learning/src"
+    # Neither a mention nor a reference outside both ranges is a publication request.
+    (src / "private.txt").write_text("never-publish-this")
+    (src / "practice/unused.svg").write_text("<svg>never-publish-this</svg>")
+    (src / "practice/unused.js").write_text("import 'https://example.org/not-used.js'")
+    (src / "html").mkdir()
+    (src / "html/notes.txt").write_text("never-publish-this")
+    append_chapter("\n![Excluded image](unused.svg)\n")(course)
+    insert_chapter("## Spacing it out\n",
+                   '<!-- <img src="../private.txt"> -->\n\n'
+                   '`<img src="../private.txt">`\n\n'
+                   '<span data-src="../private.txt">Example</span>\n\n')(course)
+    (src / "kernel.wasm").write_bytes(b"\0asm")
+    (src / "loader.js").write_text("fetch(new URL('kernel.wasm', document.currentScript.src))")
+    chapter_assets('["kernel.wasm"]')(course)
+    (src / "style.css").write_text('@import "practice/more.css"; /* url(private.txt) */')
+    (src / "practice/more.css").write_text(
+        '@import "../style.css"; p {background: url("paper%20grain.png?v=1#x")}')
+    (src / "practice/paper grain.png").write_bytes(b"texture")
+    (src / "practice/double.png").write_bytes(b"large")
+    (src / "practice/icon.png").write_bytes(b"icon")
+    insert_chapter("## A worked example\n",
+                   '<img srcset="curve.svg 1x, double.png 2x" alt="Curve">\n\n'
+                   '<span style="background:url(icon.png)">Note</span>\n\n')(course)
+    insert_chapter("## A worked example\n",
+                   '<link rel="stylesheet" href="../style.css">\n\n'
+                   '<script src="../loader.js"></script>\n\n')(course)
+    out = Path(tmp) / "out"
+    builder.build(course, "v1", out, False)
+    release = Path(tmp) / "any folder" / "nested"
+    release.parent.mkdir()
+    (out / "v1").rename(release)
+    for pattern in ("kernel.wasm", "curve.svg", "loader.js", "paper grain.png", "book-*.js",
+                    "ikigai-learn-a11y-*.js", "fonts-*.css"):
+        matches = list(release.rglob(pattern))
+        assert len(matches) == 1, (pattern, matches)
+    for path in release.rglob("*"):
+        if path.is_file():
+            assert path.name not in ("private.txt", "unused.svg", "unused.js", "notes.txt"), path
+            assert b"never-publish-this" not in path.read_bytes(), path
+    loader = next(release.rglob("loader.js"))
+    assert (loader.parent / "kernel.wasm").read_bytes() == b"\0asm"
+    assert (loader.parent / "practice/paper grain.png").read_bytes() == b"texture"
+    for u in ("retrieval", "spacing"):
+        directory = release / "unit" / u / "page"
+        page = directory / "practice/retrieval.html"
+        toc = directory / "toc.html"
+        assert 'href="practice/retrieval.html"' in toc.read_text()
+        for document in (page, toc):
+            markup = re.sub(r"<!--.*?-->", "", document.read_text(), flags=re.S)
+            for url in re.findall(r'<[^>]+\s(?:src|href)="([^"#]+)"', markup):
+                assert not url.startswith("/") and ":" not in url, url
+                resolved = (document.parent / url).resolve()
+                assert resolved.is_relative_to(release.resolve()) and resolved.is_file(), url
+        assert ("curve.svg" in page.read_text()) == (u == "spacing")
+        if u == "spacing":
+            for name in ("double.png", "icon.png"):
+                url = re.search(rf'([./a-z-]+/{re.escape(name)})', page.read_text())[1]
+                assert (page.parent / url).resolve() == (loader.parent / "practice" / name).resolve()
+                assert (page.parent / url).is_file()
+
+# Decks keep their own renderer assets and need no shared chapter directory.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE / "units", course / "units")
+    manifest = course / "course.toml"
+    manifest.write_text('format = "urn:iki:learn:manifest:v1"\nname = "decks"\n'
+                        '[[module]]\nname = "start"\nunits = ["intro"]\n'
+                        '[unit.intro]\nkind = "lectern-deck"\npath = "units/intro"\n')
+    out = Path(tmp) / "out"
+    builder.build(course, "v1", out, False)
+    assert (out / "v1/unit/intro/slides/index.html").is_file()
+    assert not (out / "v1/assets/decks").exists()
+
+
+# Reproduce the Book's run.js lookup at both depths in the same release.
+def script_book(course):
+    shutil.copytree(SAMPLE / "books", course / "books")
+    src = course / "books/learning/src"
+    (src / "wasm").mkdir()
+    (src / "wasm/book_wasm.js").write_text("export const ready = true;")
+    (src / "run.js").write_text(
+        'const root = new URL(path_to_root || "./", document.baseURI);\n'
+        'import(new URL("wasm/book_wasm.js", root)).then(m => window.ready = m.ready);')
+    manifest = ('format = "urn:iki:learn:manifest:v1"\nname = "scripts"\n'
+                '[[module]]\nname = "reading"\nunits = ["nested", "root"]\n')
+    for unit, name, prefix in (("nested", "practice/retrieval.md", "../"), ("root", "README.md", "")):
+        (src / name).write_text(f'# Test\n\n<script src="{prefix}run.js"></script>\n')
+        manifest += (f'[unit.{unit}]\nkind = "mdbook-chapter"\npath = "books/learning"\n'
+                     f'chapter = "{name}"\nassets = ["wasm/book_wasm.js"]\n')
+    (course / "course.toml").write_text(manifest)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    script_book(course)
+    builder.build(course, "v1", Path(tmp) / "out", False)
+    release = Path(tmp) / "out/v1"
+    for unit, name in (("nested", "practice/retrieval.html"), ("root", "index.html")):
+        directory = release / "unit" / unit / "page"
+        page = directory / name
+        html = page.read_text()
+        root = re.search(r'const path_to_root = "([^"]*)"', html)[1]
+        assert root.endswith("/") and (page.parent / root / "wasm/book_wasm.js").is_file(), root
+        nav = re.search(r'const mdbook_navigation_root = "([^"]*)"', html)[1]
+        script = re.search(r'<script src="([^"]*toc-\w+.js)"', html)[1]
+        toc = page.parent / script
+        assert toc.stem == "toc-" + hashlib.sha256(toc.read_bytes()).hexdigest()[:8]
+        assert "path_to_root" not in toc.read_text()
+        assert "mdbook_navigation_root + href" in toc.read_text()
+        href = re.search(r'<a href="([^"]+)"', toc.read_text())[1]
+        assert (page.parent / nav / href).resolve() == page.resolve()
+        assert f'href="{name}"' in (directory / "toc.html").read_text()
+
+
+# With hashing disabled the two chapters generate different sidebars called toc.js.
+def unhashed_book(course):
+    shutil.rmtree(course)
+    script_book(course)
+    with (course / "books/learning/book.toml").open("a") as config:
+        config.write("\n[output.html]\nhash-files = false\n")
+
+
+assert refusal(unhashed_book) == (
+    "build_release: The unit 'root' needs different bytes for the shared file 'toc.js': "
+    "enable hash-files in book.toml or give the files distinct names.")
+
+
+# Dependencies in CSS, preload hints and inline SVG have distinct paths so one
+# recognized load cannot hide a missing one.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    script_book(course)
+    src = course / "books/learning/src/practice"
+    paints = ("fill", "stroke", "filter", "mask", "clip-path")
+    for name in (*paints, "effect", "preload", "large", "inline", "external"):
+        (src / f"{name}.svg").write_text("<svg></svg>")
+    (src / "sheet.css").write_text('p { background: image-set("external.svg" 2x) }')
+    attrs = " ".join(f'{name}="url({name}.svg#shape)"' for name in paints)
+    with (src / "retrieval.md").open("a") as page:
+        page.write('\n\n<link rel="stylesheet" href="sheet.css">\n'
+                   '<link rel="preload" as="image" imagesrcset="preload.svg 1x, large.svg 2x">\n'
+                   '<style>p {background: image-set("inline.svg" 2x)}</style>\n\n'
+                   f'<svg><path {attrs}/><filter><feImage href="effect.svg"/></filter></svg>\n\n'
+                   '<script type="module">import "./missing.js"</script>\n\n'
+                   '<iframe src="missing/"></iframe>\n')
+    builder.build(course, "v1", Path(tmp) / "out", False)
+    release = Path(tmp) / "out/v1"
+    html = (release / "unit/nested/page/practice/retrieval.html").read_text()
+    shared = release / "assets/scripts/nested/practice"
+    for name in (*paints, "effect", "preload", "large", "inline"):
+        assert f"../../../../assets/scripts/nested/practice/{name}.svg" in html, name
+        assert (shared / f"{name}.svg").is_file(), name
+    assert (shared / "external.svg").is_file()
+    assert 'import "./missing.js"' in html and 'src="missing/"' in html
+
+
+# Measure a chapter-only release using the same input on both sides of the change.
+# The kernel is a fixed-size stand-in, not a copy of the ikigai Book.
+def six_ranges(course):
+    shutil.copytree(SAMPLE / "books", course / "books")
+    src = course / "books/learning/src"
+    (src / "practice/retrieval.md").write_text("".join(
+        f"# Part {i}\n\n![Recall curve](curve.svg)\n\n" for i in range(6)))
+    (src / "private.txt").write_text("private draft")
+    (src / "kernel.wasm").write_bytes(bytes(1024 * 1024))
+    units = [f"part-{i}" for i in range(6)]
+    manifest = ('format = "urn:iki:learn:manifest:v1"\nname = "six"\n'
+                '[[module]]\nname = "reading"\nunits = ' + json.dumps(units) + '\n')
+    for i, unit in enumerate(units):
+        manifest += (f'[unit.{unit}]\nkind = "mdbook-chapter"\npath = "books/learning"\n'
+                     'chapter = "practice/retrieval.md"\nassets = ["kernel.wasm"]\n'
+                     f'from = "{unit}"\n')
+        if i + 1 < len(units):
+            manifest += f'to = "{units[i + 1]}"\n'
+    (course / "course.toml").write_text(manifest)
+
+
+def snapshot(directory):
+    return {p.relative_to(directory): p.read_bytes() for p in directory.rglob("*") if p.is_file()}
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    six_ranges(course)
+    first, second = Path(tmp) / "first", Path(tmp) / "elsewhere/second"
+    builder.build(course, "v1", first, False)
+    builder.build(course, "v1", second, False)
+    files = snapshot(first)
+    assert files == snapshot(second)
+    for pattern in ("curve.svg", "kernel.wasm", "book-*.js"):
+        assert len(list(first.rglob(pattern))) == 1, pattern
+    assert not list(first.rglob("private.txt"))
+    pages = list(first.rglob("retrieval.html"))
+    assert len(pages) == 6
+    for page in pages:
+        image = re.search(r'<img src="([^"]+)"', page.read_text())[1]
+        assert (page.parent / image).resolve() == next(first.rglob("curve.svg")).resolve()
+    print(f"Six ranges: {sum(map(len, files.values())):,} bytes in two identical builds.")
 
 # One theme for both kinds: a course built with a theme carries that theme's values in the
 # deck (Lectern inlines the theme) and in the chapter (the mapped sheet, last in the cascade).
@@ -606,8 +896,13 @@ with tempfile.TemporaryDirectory() as tmp:
                           str(Path(tmp) / "out")], capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     unit = Path(tmp) / "out" / "v1" / "unit"
+    sheets = list(unit.parent.rglob("ikigai-learn-theme-*.css"))
+    assert len(sheets) == 1, sheets
     for u in ("retrieval", "spacing"):
-        sheet = next((unit / u / "page").glob("ikigai-learn-theme-*.css")).read_text()
+        page = unit / u / "page" / "practice" / "retrieval.html"
+        href = re.search(r'href="([^"]*ikigai-learn-theme-[^"]+)"', page.read_text())[1]
+        assert (page.parent / href).resolve() == sheets[0].resolve()
+        sheet = sheets[0].read_text()
         for var, token in table["variables"].items():
             assert f"    {var}: {signal[token]};" in sheet, (u, var, token)
         assert 'theme = "signal"' in (unit / u / "unit.toml").read_text()
@@ -647,8 +942,8 @@ for u in ("retrieval", "spacing"):
             'for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents">') in page, u
     assert '<label id="mdbook-sidebar-toggle"' not in page, u
     assert '<div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">' in page, u
-    script = re.search(r'<script src="\.\./(ikigai-learn-a11y-[0-9a-f]+\.js)"></script>', page)
-    assert script and (page_dir / script.group(1)).read_text() == chapter.SCRIPT, u
+    script = re.search(r'<script src="([^"]*ikigai-learn-a11y-[0-9a-f]+\.js)"></script>', page)
+    assert script and (page_dir / "practice" / script.group(1)).read_text() == chapter.SCRIPT, u
 assert chapter.repair_page(chapter.repair_page(page)) == chapter.repair_page(page)
 
 # tools/install_mdbook.sh pins three platforms and refuses any other, naming MDBOOK, before
@@ -670,7 +965,6 @@ with tempfile.TemporaryDirectory() as tmp:
 # The builder's parser (tools/directive.py) and the lift's (question.rs) share one file of
 # vectors, so they refuse the same directives word for word and cannot drift.
 import directive  # noqa: E402
-import json  # noqa: E402
 
 vectors = json.loads((HERE.parent / "docs" / "directive-vectors.json").read_text())
 for case in vectors["refused"]:
@@ -781,6 +1075,24 @@ for name, edit, where in [
             "that answer in its own words, set taught = true for the question in "
             "sealed/keys/intro.toml."), (name, got)
         assert not (Path(tmp) / "out").exists()
+
+# Shared files still pass through the independent built-text key check.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    shutil.copytree(SAMPLE, course)
+    chapter_assets('["notes.txt"]')(course)
+    write("books/learning/src/notes.txt", "A made-up sample list: two, five and eleven days.")(course)
+    source_check = builder.scan_sources
+    builder.scan_sources = lambda *args: None
+    try:
+        builder.build(course, "v1", Path(tmp) / "out", False)
+    except builder.Refusal as e:
+        assert "question 'plan-reviews' in its built page assets/sample/retrieval/notes.txt" in str(e), e
+    else:
+        raise AssertionError("a key reached a shared asset")
+    finally:
+        builder.scan_sources = source_check
+    assert not (Path(tmp) / "out").exists()
 
 # What builds: a chapter that shows Markdown fences keeps its later questions (no fence
 # handling over built HTML); an exercise whose key is its own minutes, 5, builds in a chapter

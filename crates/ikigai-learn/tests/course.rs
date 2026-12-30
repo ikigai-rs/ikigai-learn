@@ -326,10 +326,10 @@ fn a_chapter_unit_names_its_sections_whole_and_as_a_range() {
     .unwrap();
     assert!(whole_page.contains("id=\"retrieval-practice\""));
     assert!(!whole_page.contains("id=\"spacing-it-out\""));
-    // One theme for both kinds: the course theme, as the last stylesheet, loaded locally.
+    // Both pages load the same local course theme as the last stylesheet.
     for html in [&page, &whole_page] {
         let theme = html
-            .find("href=\"../ikigai-learn-theme-")
+            .find("href=\"../../../../assets/sample/retrieval/ikigai-learn-theme-")
             .expect("the theme sheet");
         assert!(
             html.rfind("rel=\"stylesheet\"").unwrap() < theme,

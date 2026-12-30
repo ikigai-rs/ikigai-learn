@@ -20,13 +20,13 @@ class MDBookSidebarScrollbox extends HTMLElement {
             const link = links[i];
             const href = link.getAttribute('href');
             if (href && !href.startsWith('#') && !/^(?:[a-z+]+:)?\/\//.test(href)) {
-                link.href = path_to_root + href;
+                link.href = mdbook_navigation_root + href;
             }
             // The 'index' page is supposed to alias the first chapter in the book.
             // Check both with and without the '.html' suffix to be robust against pretty URLs
             if (link.href.replace(/\.html$/, '') === current_page.replace(/\.html$/, '')
                 || i === 0
-                && path_to_root === ''
+                && mdbook_navigation_root === ''
                 && current_page.endsWith('/index.html')) {
                 link.classList.add('active');
                 let parent = link.parentElement;

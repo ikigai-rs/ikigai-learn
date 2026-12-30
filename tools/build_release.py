@@ -15,7 +15,8 @@ ikigai-learn endpoints read through the kernel (ikigai-fs or ikigai-repo):
 and for an `mdbook-chapter` unit (tools/chapter.py), with mdBook at the pinned version:
 
     {out}/{release}/unit/{unit}/unit.toml           the kind, mdBook version, theme, page
-    {out}/{release}/unit/{unit}/page/               the chapter's page and its assets
+    {out}/{release}/unit/{unit}/page/               the chapter's page and sidebar
+    {out}/{release}/assets/{course}/{first-unit}/  shared files for one book
     {out}/{release}/unit/{unit}/sections.json       one entry per heading anchor kept
 
 It refuses, with one sentence that says what to change, a URL `asset_base`, a unit whose
@@ -69,8 +70,9 @@ COMMIT = re.compile(r"^[0-9a-f]{40}$")
 # A load from another host in a built page: a tag's src or a stylesheet's href, a module
 # import, a CSS url() or @import, or a Markdown image. A plain link (`<a href>`) is not a load.
 REMOTE = re.compile(
-    r"""<(?:script|img|iframe|audio|video|source|track|embed|object)\b[^>]*?\s(?:src|data)\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"""
-    r"""|<link\b[^>]*?\shref\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"""
+    r"""<(?:script|img|iframe|audio|video|source|track|embed|object|input)\b[^>]*?\s(?:src|data|poster)\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"""
+    r"""|<(?:img|source)\b[^>]*?\ssrcset\s*=\s*["']?(?:[^"'>]*?,\s*)?((?:https?:)?//[^"',\s>]+)"""
+    r"""|<(?:link|image|use|script)\b[^>]*?\s(?:xlink:)?href\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"""
     r"""|\bimport\b[^;'"]*?["']((?:https?:)?//[^"']+)["']"""
     r"""|\burl\(\s*["']?((?:https?:)?//[^"')\s]+)"""
     r"""|@import\s+["']((?:https?:)?//[^"']+)["']"""
@@ -241,16 +243,24 @@ def deck_files(deck_dir):
     return found
 
 
-def chapter_files(spec, course_dir, book):
+def chapter_files(unit, spec, course_dir, book):
     """(every file a chapter unit can read, the ones it publishes as text, its Markdown):
     the chapter, each file it includes at any depth, and everything in the book's directory,
-    which the build copies whole: additional-css and -js, theme/ and src/, whose files mdBook
-    copies into the page, every file but the other chapters' Markdown."""
+    which the build copies whole. Check all potential assets before mdBook runs, even
+    though only those used by the finished page or named in assets will ship."""
     book_dir, config, src, title = book
     chapter_path = Path(os.path.normpath((src / spec["chapter"]).absolute()))
     included = [path for _, _, path in chapter.includes(chapter_path)]
     markdown = [chapter_path] + [p for p in included if p.is_file()]
-    others = list(walk(book_dir))
+    # Check each link before walk enters it and before copytree loses its origin.
+    others = []
+    for path in walk(book_dir):
+        if path.is_symlink() and not within(path, course_dir):
+            raise Refusal(
+                f"The unit {unit!r} has a link at {rel(path, course_dir)!r} that leaves the "
+                "course directory: move the target inside the course or remove the link."
+            )
+        others.append(path)
     published = markdown + [p for p in others if p.suffix.lower() not in (".md", ".markdown")]
     return [chapter_path] + included + others, published, markdown
 
@@ -465,7 +475,7 @@ def check_sources(course_dir, manifest, order, books):
         spec = manifest["unit"][unit]
         where = course_dir / spec["path"]
         if spec["kind"] == "mdbook-chapter":
-            files, published, markdown = chapter_files(spec, course_dir, books[unit])
+            files, published, markdown = chapter_files(unit, spec, course_dir, books[unit])
         else:
             files = published = deck_files(where)
             markdown = [p for p in files if p.suffix in (".md", ".markdown") and p.is_file()]
@@ -514,7 +524,7 @@ def built_questions(unit, unit_out, spec):
                       f"{e.line + offset}: {e.message}") from None
 
 
-def check_built(root, manifest, order, found):
+def check_built(root, manifest, order, found, used):
     """After the build, before anything is written: a directive falls in one unit only; a key
     names a question its unit declares; a self check has a key; and the BUILT release's text
     files, the copied manifest included, hold no unit's key. This last check stands alone: it
@@ -551,7 +561,7 @@ def check_built(root, manifest, order, found):
                     f"The exercise {q['id']!r} of the unit {unit!r} has check=self, which needs "
                     "a key the learner compares with after handing in: add [question."
                     f"{q['id']}] with an answer to {SEALED.as_posix()}/{unit}.toml.")
-    check_release_text(root, manifest, order, {u: found[u][0] for u in order})
+    check_release_text(root, manifest, order, {u: found[u][0] for u in order}, used)
 
 
 # What the builder and the renderers write, never the author, and may match a short key by
@@ -564,8 +574,9 @@ FROM = re.compile(r"^<!-- @from [^\n]*-->[ \t]*$", re.MULTILINE)
 def generated(unit_out, path, page):
     if path == unit_out / "unit.toml":
         return True
-    if page is not None and path.parent == unit_out / "page":
-        return path.name == "toc.html" or path.name.startswith("favicon")
+    if page is not None:
+        return (path == unit_out / "page" / "toc.html"
+                or re.fullmatch(r"favicon-[0-9a-f]{8}\.(svg|png)", path.name) is not None)
     return False
 
 
@@ -578,7 +589,7 @@ def page_text(page):
     return (title.group(1) if title else "") + "\n" + main
 
 
-def check_release_text(root, manifest, order, keys_of):
+def check_release_text(root, manifest, order, keys_of, used):
     """Refuse a built release whose text files hold a key: each unit's built files and the
     course's copied manifest, against that unit's keys (a taught key aside, and a choice's
     option ids, which the built assembled deck or page declares)."""
@@ -595,7 +606,7 @@ def check_release_text(root, manifest, order, keys_of):
         if spec["kind"] == "mdbook-chapter":
             page = unit_out / tomllib.loads((unit_out / "unit.toml").read_text("utf-8"))["page"]
         texts = []
-        for path in sorted(unit_out.rglob("*")) + manifest_files:
+        for path in sorted(unit_out.rglob("*")) + sorted(used.get(unit, ())) + manifest_files:
             suffix = path.suffix.lower()
             parts = set(path.relative_to(root).parts[3:-1])
             if not path.is_file() or suffix not in TEXT_SUFFIXES | PAGE_SUFFIXES \
@@ -669,18 +680,20 @@ def run(cmd, env, unit):
         )
 
 
-def check_self_contained(unit, unit_dir):
+def check_self_contained(unit, unit_dir, assets=()):
     """Refuse a built page that loads anything from another host."""
-    for page in sorted(unit_dir.rglob("*")):
-        if page.suffix not in (".html", ".htm", ".css", ".js", ".mjs"):
+    for page in sorted(unit_dir.rglob("*")) + sorted(assets):
+        if not page.is_file() or page.suffix.lower() not in (".html", ".htm", ".css", ".js", ".mjs", ".svg"):
             continue
         found = REMOTE.search(page.read_text("utf-8", errors="replace"))
         if found:
             url = next(g for g in found.groups() if g)
+            remedy = ("remove that load or use a relative path to a file in the book."
+                      if assets else "remove that load from the deck, or build with a Lectern "
+                      "that copies it into the release.")
             raise Refusal(
                 f"The unit {unit!r} builds a page that loads {url} from another host, and a "
-                "release must be self-contained: remove that load from the deck, or build with "
-                "a Lectern that copies it into the release."
+                f"release must be self-contained: {remedy}"
             )
 
 
@@ -713,16 +726,21 @@ def build(course_dir, release, out_dir, pdf):
         (course_out / "manifest.toml").write_bytes(raw)
         # An empty user config, so nothing outside the tag changes the build.
         env = dict(os.environ, XDG_CONFIG_HOME=str(scratch / "config"), HOME=str(scratch))
+        assets = root / "assets" / manifest["name"]
+        shared = {}
+        used = {}
         for unit in order:
             spec = manifest["unit"][unit]
             unit_out = root / "unit" / unit
             if unit in books:
                 unit_out.mkdir(parents=True)
-                page, source = chapter.build_chapter(
-                    unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit])
+                book_assets = shared.setdefault(books[unit][0].resolve(), assets / unit)
+                page, source, used[unit] = chapter.build_chapter(
+                    unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit],
+                    book_assets)
                 (unit_out / "unit.toml").write_text(
                     chapter.unit_toml(spec, theme, page, source), "utf-8")
-                check_self_contained(unit, unit_out)
+                check_self_contained(unit, unit_out, used[unit])
                 continue
             deck = scratch / "unit" / unit
             shutil.copytree(course_dir / spec["path"], deck)
@@ -741,8 +759,10 @@ def build(course_dir, release, out_dir, pdf):
             (unit_out / "unit.toml").write_text(
                 f'kind = "{kind}"\nlectern = "{pin}"\ntheme = "{theme}"\n', "utf-8")
             check_self_contained(unit, unit_out)
-        check_built(root, manifest, order, found)
-        for part in ("course", "unit"):
+        check_built(root, manifest, order, found, used)
+        for part in ("course", "unit", "assets"):
+            if not (root / part).is_dir():
+                continue
             for built in sorted((root / part).iterdir()):
                 target = final / part / built.name
                 if target.exists():
