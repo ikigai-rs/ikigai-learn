@@ -677,10 +677,18 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
             f"mdBook reported an error on the unit {unit!r} ({error}): fix the book, then "
             "build again."
         )
-    if (out / "html").is_dir():  # a book with more than one output backend
-        out = out / "html"
     stem = Path(chapter)
     page_rel = (stem.parent / "index.html") if stem.stem.lower() == "readme" else stem.with_suffix(".html")
+    # mdBook copies source files *over* generated pages. A stray HTML file must
+    # never stand in for either document from which we discover dependencies.
+    for generated in (page_rel, Path("toc.html")):
+        if (work_src / generated).is_file():
+            raise Refusal(
+                f"The unit {unit!r} has a source file at {generated.as_posix()!r} that "
+                "replaces an mdBook page: rename the source file."
+            )
+    if not (out / page_rel).is_file() and (out / "html" / page_rel).is_file():
+        out = out / "html"  # multiple output backends
     page = out / page_rel
     for extra in ("index.html", "404.html", "print.html", ".nojekyll"):
         if (out / extra).exists() and out / extra != page:

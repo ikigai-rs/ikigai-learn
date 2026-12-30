@@ -20,28 +20,20 @@ def css(text, relocate):
     tokens = tinycss2.parse_component_value_list(text)
     changed = False
 
-    def visit(items):
+    def visit(items, url_function=False):
         nonlocal changed
         importing = False
         for token in items:
             if token.type in ("whitespace", "comment"):
                 continue
-            if token.type == "url" or (importing and token.type == "string"):
+            if token.type == "url" or (token.type == "string" and (importing or url_function)):
                 new = relocate(token.value)
                 if new != token.value:
                     quoted = '"' + serialize_string_value(new) + '"'
                     token.representation = f"url({quoted})" if token.type == "url" else quoted
                     changed = True
             elif token.type == "function":
-                if token.lower_name == "url":
-                    for arg in token.arguments:
-                        if arg.type == "string":
-                            new = relocate(arg.value)
-                            if new != arg.value:
-                                arg.representation = '"' + serialize_string_value(new) + '"'
-                                changed = True
-                else:
-                    visit(token.arguments)
+                visit(token.arguments, token.lower_name == "url")
             elif hasattr(token, "content"):
                 visit(token.content)
             importing = token.type == "at-keyword" and token.lower_value == "import"
@@ -53,6 +45,15 @@ def css(text, relocate):
 # The tag matters: a code example, comment or arbitrary data attribute cannot publish a file.
 SOURCES = {"audio", "embed", "iframe", "img", "input", "script", "source", "track", "video"}
 LINKS = {"a", "area", "link", "image", "use", "script"}
+
+
+def srcset(value, relocate):
+    # A URL may contain commas (notably a data URL). Descriptors follow whitespace.
+    def candidate(match):
+        url = match[2].rstrip(",")
+        return match[1] + relocate(url) + match[2][len(url):]
+
+    return re.sub(r"(^\s*|(?<=,)\s*)([^\s,]\S*)", candidate, value)
 
 
 class Page(HTMLParser):
@@ -85,9 +86,7 @@ class Page(HTMLParser):
                     or (tag, name) in (("object", "data"), ("video", "poster"))):
                 new = self.relocate(value)
             elif name == "srcset" and tag in ("img", "source"):
-                new = re.sub(r"(^|,)(\s*)([^,\s]+(?:,[^\s]+)?)",
-                             lambda m: m[1] + m[2] + self.relocate(m[3].rstrip(",")) +
-                             ("," if m[3].endswith(",") else ""), value)
+                new = srcset(value, self.relocate)
             elif name == "style":
                 new = css(value, self.relocate)
             else:
@@ -130,15 +129,18 @@ def publish(out, page, local, shared, named, src):
 
     def relocate(url):
         url = url.strip()
-        parsed = urlsplit(url)
-        if parsed.scheme or parsed.netloc or not parsed.path:
+        if not url or url.startswith(("#", "/", "?")):
             return url
-        target = (document.parent / unquote(parsed.path)).resolve()
+        parsed = urlsplit(url)
+        path = unquote(parsed.path)
+        if parsed.scheme or not path or "\0" in path or Path(path).is_absolute():
+            return url
+        target = (document.parent / path).resolve()
         if not target.is_relative_to(out) or not target.is_file():
             return url
         pending.append(target)
         base = local if target in documents else shared
-        if base == folder:
+        if folder == shared or base == local:
             return url
         path = relative(base / target.relative_to(out), destination.parent)
         return path + url[len(parsed.path):]
@@ -151,17 +153,21 @@ def publish(out, page, local, shared, named, src):
         folder = local if document in documents else shared
         destination = folder / document.relative_to(out)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        if folder == shared:
-            used.add(destination)
-        suffix = document.suffix.lower()
-        if suffix in (".html", ".htm", ".svg"):
+        if folder == local:
             text = Page(relocate).render(document.read_text("utf-8"))
             destination.write_text(text, "utf-8")
-        elif suffix == ".css":
-            text = css(document.read_text("utf-8"), relocate)
-            destination.write_text(text, "utf-8")
-        elif not destination.exists():
+            continue
+
+        # The shared tree has mdBook's layout. Inspect nested loads but keep the
+        # original bytes, including the content hashes mdBook put in their names.
+        used.add(destination)
+        if not destination.exists():
             shutil.copyfile(document, destination)
+        suffix = document.suffix.lower()
+        if suffix in (".html", ".htm", ".svg"):
+            Page(relocate).render(document.read_text("utf-8", errors="replace"))
+        elif suffix == ".css":
+            css(document.read_text("utf-8", errors="replace"), relocate)
 
     # The bundled font licenses travel with the fonts. Never treat an author's file
     # with a matching name as a renderer license.

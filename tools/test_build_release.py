@@ -528,6 +528,11 @@ def chapter_assets(value):
 
 
 chapter_checks += [
+    (write(f"books/learning/src/{name}", "private draft"), None,
+     f"build_release: The unit 'retrieval' has a source file at {name!r} that replaces "
+     "an mdBook page: rename the source file.")
+    for name in ("toc.html", "practice/retrieval.html")
+] + [
     (chapter_assets(f'["{name}"]'), None,
      f"build_release: The unit 'spacing' names the asset {name!r}, which is not a file inside "
      "the book's source directory: fix the path or remove it from assets.")
@@ -586,6 +591,9 @@ with tempfile.TemporaryDirectory() as tmp:
 loads = [
     '<script src="https://cdn.example/reveal.js"></script>',
     '<link rel="stylesheet" href="//cdn.example/reveal.css">',
+    '<img srcset="local.png 1x, https://cdn.example/large.png 2x">',
+    '<video poster="//cdn.example/poster.png"></video>',
+    '<image xlink:href="https://cdn.example/photo.jpg"/>',
     "import mermaid from 'https://cdn.example/mermaid.mjs';",
     "body { background: url(https://cdn.example/bg.png) }",
     "![a chart](https://cdn.example/chart.png)",
@@ -612,6 +620,17 @@ with tempfile.TemporaryDirectory() as tmp:
     course = Path(tmp) / "course"
     shutil.copytree(SAMPLE, course)
     src = course / "books/learning/src"
+    # Neither a mention nor a reference outside both ranges is a publication request.
+    (src / "private.txt").write_text("never-publish-this")
+    (src / "practice/unused.svg").write_text("<svg>never-publish-this</svg>")
+    (src / "practice/unused.js").write_text("import 'https://example.org/not-used.js'")
+    (src / "html").mkdir()
+    (src / "html/notes.txt").write_text("never-publish-this")
+    append_chapter("\n![Excluded image](unused.svg)\n")(course)
+    insert_chapter("## Spacing it out\n",
+                   '<!-- <img src="../private.txt"> -->\n\n'
+                   '`<img src="../private.txt">`\n\n'
+                   '<span data-src="../private.txt">Example</span>\n\n')(course)
     (src / "kernel.wasm").write_bytes(b"\0asm")
     (src / "loader.js").write_text("fetch(new URL('kernel.wasm', document.currentScript.src))")
     chapter_assets('["kernel.wasm"]')(course)
@@ -631,6 +650,10 @@ with tempfile.TemporaryDirectory() as tmp:
                     "ikigai-learn-a11y-*.js", "fonts-*.css"):
         matches = list(release.rglob(pattern))
         assert len(matches) == 1, (pattern, matches)
+    for path in release.rglob("*"):
+        if path.is_file():
+            assert path.name not in ("private.txt", "unused.svg", "unused.js", "notes.txt"), path
+            assert b"never-publish-this" not in path.read_bytes(), path
     loader = next(release.rglob("loader.js"))
     assert (loader.parent / "kernel.wasm").read_bytes() == b"\0asm"
     assert (loader.parent / "practice/paper grain.png").read_bytes() == b"texture"
@@ -640,7 +663,8 @@ with tempfile.TemporaryDirectory() as tmp:
         toc = directory / "toc.html"
         assert 'href="practice/retrieval.html"' in toc.read_text()
         for document in (page, toc):
-            for url in re.findall(r'(?:src|href)="([^"#]+)"', document.read_text()):
+            markup = re.sub(r"<!--.*?-->", "", document.read_text(), flags=re.S)
+            for url in re.findall(r'<[^>]+\s(?:src|href)="([^"#]+)"', markup):
                 assert not url.startswith("/") and ":" not in url, url
                 resolved = (document.parent / url).resolve()
                 assert resolved.is_relative_to(release.resolve()) and resolved.is_file(), url

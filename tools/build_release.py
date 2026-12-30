@@ -70,8 +70,9 @@ COMMIT = re.compile(r"^[0-9a-f]{40}$")
 # A load from another host in a built page: a tag's src or a stylesheet's href, a module
 # import, a CSS url() or @import, or a Markdown image. A plain link (`<a href>`) is not a load.
 REMOTE = re.compile(
-    r"""<(?:script|img|iframe|audio|video|source|track|embed|object)\b[^>]*?\s(?:src|data)\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"""
-    r"""|<link\b[^>]*?\shref\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"""
+    r"""<(?:script|img|iframe|audio|video|source|track|embed|object|input)\b[^>]*?\s(?:src|data|poster)\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"""
+    r"""|<(?:img|source)\b[^>]*?\ssrcset\s*=\s*["']?(?:[^"'>]*?,\s*)?((?:https?:)?//[^"',\s>]+)"""
+    r"""|<(?:link|image|use|script)\b[^>]*?\s(?:xlink:)?href\s*=\s*["']?((?:https?:)?//[^"'\s>]+)"""
     r"""|\bimport\b[^;'"]*?["']((?:https?:)?//[^"']+)["']"""
     r"""|\burl\(\s*["']?((?:https?:)?//[^"')\s]+)"""
     r"""|@import\s+["']((?:https?:)?//[^"']+)["']"""
@@ -673,7 +674,7 @@ def run(cmd, env, unit):
 def check_self_contained(unit, unit_dir):
     """Refuse a built page that loads anything from another host."""
     for page in sorted(unit_dir.rglob("*")):
-        if page.suffix not in (".html", ".htm", ".css", ".js", ".mjs"):
+        if page.suffix not in (".html", ".htm", ".css", ".js", ".mjs", ".svg"):
             continue
         found = REMOTE.search(page.read_text("utf-8", errors="replace"))
         if found:
