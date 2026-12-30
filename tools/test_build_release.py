@@ -358,6 +358,17 @@ key_checks = [
      f"at line {WELCOME_LINES + 2}: a `@key` directive puts an answer key in the unit's source, "
      "which every renderer reads: remove it and put the key in the unit's file under the "
      "course's sealed path."),
+    # Third round, 5: a key file that names no unit (a misspelled unit) is refused.
+    (write("sealed/keys/retreival.toml", '[question.first-habit]\nanswer = "made-up"\n'), None,
+     "build_release: The file sealed/keys/retreival.toml names no unit of the course, so its "
+     "keys would be checked against nothing: name it after its unit, as sealed/keys/UNIT.toml, "
+     "or remove it."),
+    # Third round, 6: an indented answer line after the prompt.
+    (slide_text("\n<!-- @question id=q kind=short\nprompt: P\n  answer: made-up\n-->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 4}: the question `q` has the field `answer` on an indented line, "
+     "which puts its key in the unit's source: remove it and put the key in the unit's file "
+     "under the course's sealed path."),
     # Third round, 2: `<!--` and `@key` on different lines, `@keys`, `@question` on the next
     # line with an answer field.
     (slide_text("\n<!--\n@key why-test made-up\n-->\n"), None,

@@ -229,6 +229,16 @@
    "name": "an attribute with no value, never shown",
    "text": "<!-- @question id=q kind=short zebra\nprompt: P\n-->",
    "refusal": "Unit `intro`, line 1: an attribute has no value: write each attribute as `name=value`."
+  },
+  {
+   "name": "an indented answer line after the prompt",
+   "text": "<!-- @question id=q kind=short\nprompt: P\n  answer: made-up\n-->",
+   "refusal": "Unit `intro`, line 3: the question `q` has the field `answer` on an indented line, which puts its key in the unit's source: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "an indented Solution line after an option",
+   "text": "<!-- @question id=q kind=choice\nprompt: P\noption a: A\noption b: B\n\tSolution: made-up\n-->",
+   "refusal": "Unit `intro`, line 5: the question `q` has the field `solution` on an indented line, which puts its key in the unit's source: remove it and put the key in the unit's file under the course's sealed path."
   }
  ],
  "accepted": [

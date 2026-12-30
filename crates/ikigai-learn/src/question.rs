@@ -526,6 +526,21 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
         }
         if text.starts_with(char::is_whitespace) {
             let more = text.trim();
+            if let Some((name, _)) = more.split_once(':') {
+                if let Some(first) = name.split_whitespace().next() {
+                    let first = first.to_lowercase();
+                    if ["answer", "key", "correct", "solution"].contains(&first.as_str()) {
+                        return Err(refuse(
+                            *n,
+                            format!(
+                                "the question `{id}` has the field `{first}` on an indented \
+                                 line, which puts its key in the unit's source: remove it and \
+                                 put the key in the unit's file under the course's sealed path."
+                            ),
+                        ));
+                    }
+                }
+            }
             match last {
                 Some(0) => push_word(&mut prompt.as_mut().unwrap().1, more),
                 Some(1) => push_word(&mut predict.as_mut().unwrap().1, more),

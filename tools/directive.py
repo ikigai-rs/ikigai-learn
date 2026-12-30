@@ -13,6 +13,8 @@ KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # `@key:`, `@key=` and `@key-->` are `@key`, and `@keyboard` is another word, no directive.
 WORD = re.compile(r"@([A-Za-z0-9_-]+)")
 WORDS = ("question", "key", "keys")
+# The names of a field that would hold a key.
+KEY_FIELDS = ("answer", "key", "correct", "solution")
 
 
 def opening(lines, i, start=0):
@@ -221,6 +223,11 @@ def parse_one(unit, line, head, fields):
             continue
         if text[0].isspace():
             more = text.strip()
+            first = more.split(":", 1)[0].split()
+            if ":" in more and first and first[0].lower() in KEY_FIELDS:
+                refuse(n, f"the question `{qid}` has the field `{first[0].lower()}` on an "
+                          "indented line, which puts its key in the unit's source: remove it "
+                          "and put the key in the unit's file under the course's sealed path.")
             if last == "prompt":
                 prompt += " " + more
             elif last == "predict":
@@ -238,7 +245,7 @@ def parse_one(unit, line, head, fields):
         name, value = text.split(":", 1)
         name, value = name.strip(), value.strip()
         words = name.split()
-        if words and words[0] in ("answer", "key", "correct", "solution"):
+        if words and words[0] in KEY_FIELDS:
             refuse(n, f"the question `{qid}` has the field `{words[0]}`, which puts its key in "
                       "the unit's source: remove it and put the key in the unit's file under "
                       "the course's sealed path.")

@@ -415,9 +415,24 @@ def scan_sources(unit, keys, questions, texts):
     scan(unit, keys, questions, texts)
 
 
+def check_key_files(course_dir, order):
+    """Refuse a file in sealed/keys/ that is not {unit}.toml for a unit of the course: its keys
+    would be checked against no unit, and a misspelled name would publish them."""
+    keys_dir = course_dir / SEALED
+    if not keys_dir.is_dir():
+        return
+    for path in sorted(keys_dir.iterdir()):
+        if path.suffix != ".toml" or path.stem not in order:
+            raise Refusal(
+                f"The file {SEALED.as_posix()}/{path.name} names no unit of the course, so its "
+                "keys would be checked against nothing: name it after its unit, as "
+                f"{SEALED.as_posix()}/UNIT.toml, or remove it.")
+
+
 def check_sources(course_dir, manifest, order, books):
     """Before anything builds: nothing under sealed/ reaches a unit, every directive parses,
     and no unit's source holds one of its keys. Returns each unit's keys and questions."""
+    check_key_files(course_dir, order)
     found = {}
     for unit in order:
         spec = manifest["unit"][unit]
