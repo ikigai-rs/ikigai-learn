@@ -331,9 +331,11 @@ field     = "prompt:" text              ; required, once
 
 - `<!--` starts its line, with no text, indent or list marker before it, and `-->` stands
   alone on the line that closes the directive (or ends the one-line form, with nothing after
-  it). `@question` is written in lowercase; `@Question` is refused, and `@keyboard` is no
-  directive. A directive never closed by the end of the file is refused, and so is one that
-  starts inside another.
+  it). `<!--` and `@question` may sit on different lines, with only blank lines between
+  them. The word after `@` ends at anything but a letter, a digit, `-` or `_`, so `@key:`,
+  `@key=` and `@question:` are read as `@key` and `@question`. `@question` is written in
+  lowercase; `@Question` is refused, and `@keyboard` is no directive. A directive never
+  closed by the end of the file is refused, and so is one that starts inside another.
 - `id` is a key, unique in its unit and in its page: two units cut from one chapter never
   share an id, and the builder refuses a directive that falls in two units' ranges.
 - **An exercise states its own time**: `minutes=` is required on an exercise, and the card
@@ -351,11 +353,12 @@ field     = "prompt:" text              ; required, once
   page's HTML with no fence handling, and a page that shows a Markdown fence keeps its later
   questions.
 - A directive never holds a key: an `answer` or `key` attribute, an `answer`, `key`,
-  `correct` or `solution` field, or a `@key` directive in any case, a fenced example
-  included, is refused.
+  `correct` or `solution` field (an indented line that starts with one of those names and a
+  colon too), or a `@key` or `@keys` directive in any case and any spelling above, a fenced
+  example included, is refused.
 
 Each refusal is one sentence naming the unit and the line, never the text of the line (it
-could hold a key): `Unit `intro`, line 3: the question has no id: add `id=` with a name of
+could hold a key), nor an attribute's name or value that is not one a question has: `Unit `intro`, line 3: the question has no id: add `id=` with a name of
 letters, digits, dots, hyphens and underscores.`
 
 **The lift.** `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` reads the unit's
@@ -384,22 +387,38 @@ refused by its line only, never its text.
 - Anything under `sealed/` read into a unit: a unit whose path holds or sits in `sealed/`, and
   any include (at every depth), symlink, slide, partial or other file whose resolved path is
   under it. A chapter unit reads its chapter, the files it includes, and everything in its
-  book's `src/` (mdBook copies every file there into the page).
+  book's directory (the build copies it whole: `additional-css` and `-js`, `theme/`, and
+  `src/`, whose files mdBook copies into the page). A linked directory is entered, as the
+  build's copy enters it, each real directory once so a link loop ends. Each parent of a
+  resolved path is compared with `sealed/` as a file (`os.path.samefile`), never as text, so
+  `SEALED/` on a file system that ignores case is refused too.
+- A file in `sealed/keys/` that is not `{u}.toml` for a unit of the course (a misspelled
+  `retreival.toml` would otherwise be checked against nothing), and a key the match cannot
+  look for: a date or time, true or false, or an empty text, list or table.
 - Every directive the lift would refuse, in every Markdown file a unit reads (a deck's files,
   a chapter and the files it includes, at every depth), naming the source file and line; an id
   repeated in two files of one deck; then the same parse over the built `assembled.md` or
   page.
 - **A key's text anywhere in a unit's source or built pages, prose included.** Each file a
   unit reads is compared with the keys of every unit that uses it, the second unit cut from
-  one page included. The match collapses whitespace, unescapes HTML and folds case, for text,
-  numbers and each item of a list; it matches whole words, and skips a directive's attributes,
-  so a key `5` builds beside `minutes=5`. A choice's key is an option id, which its directive
+  one page included. Every file is read, a file that is not UTF-8 too (each byte that is not
+  decodes to U+FFFD). The match collapses whitespace, unescapes HTML, reads curly quotes as
+  plain ones and folds case, for text, numbers and each item of a list; it matches whole
+  words, and a number by its value (`3.50` and `3.5`, `1,500,000` and `1500000`, never `01`
+  and `1`). In Markdown, outside fences only, it strips emphasis and inline code markers
+  (`zebra **crossing**`) and skips a directive's attributes, so a key `5` builds beside
+  `minutes=5`; inside a fence it reads every word. A choice's key is an option id, which its directive
   names on purpose, and is never matched. A `taught = true` key is matched against its own
   directive only.
 - Then, on its own, the **built release**: each unit's built pages (as the text a reader
-  meets: text, comments, `alt`, `title`, labels; not the scripts and style sheets the
-  renderers ship, nor Lectern's `slides/assets/` or mdBook's `fonts/` and `css/`), its
-  Markdown, JSON and TOML, and the copied course manifest, with the same match. A test turns
+  meets: text, comments, `alt`, `title`, labels; not the scripts, style sheets and viewport
+  tag the renderers write, nor Lectern's `slides/assets/` or mdBook's `fonts/` and `css/`),
+  its Markdown, JSON and TOML, and the copied course manifest, with the same match. Text the
+  builder and the renderers write, never the author, is skipped, since a short key could
+  match it by chance: the unit's `unit.toml`, mdBook's `toc.html` and favicon, the `@from`
+  comments in `assembled.md` (`slide=1`), and a chapter page outside its `<title>` and
+  `<main>`. So a key `5` builds in a chapter and a key `1` in a deck. Every file an author
+  wrote or added is read whole. A test turns
   the source check off to show this one stands alone.
 - A directive that falls in two units of one page, a key for a question the unit does not
   declare, and a `check=self` exercise with no key.

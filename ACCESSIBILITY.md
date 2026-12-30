@@ -40,7 +40,11 @@ and this file will say what has not been tested.
 - **Question refusals and cards** (`crates/ikigai-learn/src/question.rs`, `key.rs`,
   `tools/directive.py`, and the builder's key and sealed-path refusals in
   `tools/build_release.py`): one sentence each, naming the unit and the line (and, from the
-  builder, the source file), never the text of the line, since it could hold a key. The
+  builder, the source file), never the text of the line, since it could hold a key: an
+  attribute with no value or one a question does not have, an unknown kind, check or minutes,
+  and an id that is not a key are named by their line only. The builder adds sentences for a
+  file in `sealed/keys/` that names no unit (it names that file) and for a key the match
+  cannot look for (it names the unit, the key file and the question id, never the answer). The
   directive refusals are pinned word for word in `docs/directive-vectors.json`, which the Rust
   and Python parsers share; the builder's in `tools/test_build_release.py`. A card's text is
   plain words in reading order (label with an exercise's minutes, the prediction before the

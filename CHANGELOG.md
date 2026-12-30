@@ -11,7 +11,9 @@
   `docs/directive-vectors.json`), refuses anything under `sealed/` read into a unit, and
   refuses a key's text in a unit's source or in the built release. A unit's JSON gains a
   `questions` list. A fence marker followed by a backtick on its line is inline code, not a
-  fence, for the slide split too. The sample's `retrieval` unit is now a range that does not
+  fence, for the slide split too. The sealed check walks a book's whole directory and linked
+  directories and compares paths as files; the key match reads every published file,
+  Markdown emphasis, curly quotes and numbers by value, and skips text the renderers write. The sample's `retrieval` unit is now a range that does not
   overlap `spacing`, and the sample declares questions with made-up keys.
 - Add class offerings with per-class permissions, persistent pages, course and teacher
   listings, and a clock-aware catalog. Hosts opt in with the class space and its storage
