@@ -1354,6 +1354,6 @@ assert chapter.over(chapter.parse_color("rgba(0, 0, 0, 0.5)"), (255, 255, 255, 1
 
 print(f"ok: {len(checks) + len(chapter_checks) + 2} refusals, {len(loads)} remote loads refused, a link and a local load kept")
 
-# Keep the focused asset regressions in the same CI command as the builder suite.
+# Keep the focused chapter regressions in the same CI command as the builder suite.
 subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE),
-                "-p", "test_chapter_assets.py"], check=True)
+                "-p", "test_chapter_*.py"], check=True)

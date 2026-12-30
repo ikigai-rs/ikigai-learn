@@ -159,6 +159,15 @@ def load_manifest(course_dir):
         if not deck_dir.is_relative_to(course_dir.resolve()):
             raise Refusal(f"The unit {unit!r} has path {where!r}, which leaves the course directory: "
                           "set a path inside it.")
+    books = manifest.get("book", {})
+    if isinstance(books, dict):
+        paths = {spec["path"] for spec in units.values() if spec["kind"] == "mdbook-chapter"}
+        for where in books:
+            if where not in paths:
+                raise Refusal(
+                    f"No chapter unit uses [book.{json.dumps(where)}] in course.toml: "
+                    "match the table name to a chapter unit's path or remove the table."
+                )
     theme = manifest.get("theme", DEFAULT_THEME)
     if not isinstance(theme, str) or not NAME.match(theme):
         raise Refusal(f"The course theme {theme!r} is not a Lectern theme name: set theme to a "

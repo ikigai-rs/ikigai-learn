@@ -156,7 +156,12 @@ and this file will say what has not been tested.
   a missing address names the unit and first affected link and explains how to set
   `published` or change the link. The invalid-address refusal names the unit and the
   required HTTPS format. `tools/test_build_release.py` pins both sentences and the
-  description.
+  description. An unresolved link names the page and link and lists valid targets.
+  A file address prompts the author to use the book directory. An unused book
+  table or unknown field names the setting and suggests a correction.
+  `tools/test_chapter_links.py` pins these sentences and checks the description
+  on links to chapter folders, the book root and chapters with Markdown titles or
+  spaces in their paths.
 - **Shared chapter assets** (`tools/chapter_assets.py`) use relative URLs for the
   theme, fonts, images and sidebar scripts. The chapter retains its headings, alt text
   and fragment links. Scripts resolve named assets against `path_to_root`. The scripted
@@ -224,6 +229,9 @@ which no one has evaluated.
 | Earthquake fixture without the Book's scripts | Fail | axe-core 4.14.1 at 320 CSS pixels reported `scrollable-region-focusable` on the same four code blocks before and after the link change, with 25 rules passed. |
 | Earthquake fixture with the Book's `js/a11y.js` | Pass | Same browser and axe-core, WCAG A and AA tags, 26 rules passed and zero violations. |
 | Browser contrast on that fixture | Blocked | axe-core returned one incomplete result for `color-contrast`. The builder's theme contrast check passed. |
+| Chapter link spellings, keyboard and reflow | Pass | Playwright 1.66.1 and Chromium 156.0.8078.4 at 320 CSS pixels, scripts on and off. All six links exposed “Leaves this course.” and received Tab focus in order. No overflow or off-site requests. |
+| Chapter links in prose | Pass | axe-core 4.14.1 in the same browser with scripts enabled, WCAG A and AA tags. 23 rules passed, zero violations or incomplete results. |
+| Six adjacent chapter links separated only by spaces | Fail | Same axe-core run on a compact fixture. 22 rules passed and `target-size` failed on the first and last links. The same two targets failed with the equivalent explicit HTTPS links. |
 | Outbound links read by a screen reader | Blocked | No screen-reader session was run. The browser test inspected accessible names and descriptions. |
 | Rapid sidebar toggle | Fail | With Enter followed immediately by Space, the same axe run found `aria-hidden-focus` on `#mdbook-sidebar` on both pages. Reproduced on the previous sample at `86ff8f0` too. Waiting 500 ms between keys avoided the failure. |
 | Unit forms (Lectern decks) checked in a browser and by an automated engine | Blocked | the sample's deck forms exist but have not been checked in a browser |
@@ -266,6 +274,7 @@ output people read.
 
 ### Change history
 
+- 2026-12-30: unresolved chapter links, book settings and browser checks of chapter link spellings.
 - 2026-12-30: published chapter links, accessible descriptions, address refusals and
   browser checks of the earthquake chapter.
 - 2026-12-30: shared chapter assets, asset refusals and checks of the rebuilt sample.
