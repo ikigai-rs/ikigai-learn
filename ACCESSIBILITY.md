@@ -20,7 +20,7 @@ Adapted from the [ACCESSIBILITY.md template](https://github.com/mgifford/ACCESSI
 | Private channel | [private vulnerability reporting](https://github.com/ikigai-rs/ikigai-learn/security/advisories/new), for anything security-sensitive |
 | Target | WCAG 2.2 Level AA, for any page or terminal that presents this output |
 | Status | Evaluation in progress. No conformance claim. |
-| Last reviewed | 2026-11-26 |
+| Last reviewed | 2026-12-30 |
 | Next review | when the crate first emits a unit form or terminal text |
 
 ## Commitment
@@ -89,6 +89,10 @@ and this file will say what has not been tested.
   the floor). `tools/test_build_release.py` pins them word for word except three: the
   `additional-css` URL (the `additional-js` one is pinned), the anchor that cannot be a key,
   and mdBook failing.
+- **Chapter asset refusals** (`tools/chapter.py`) name the unit and ask the author to
+  supply a list of paths, fix or remove a missing or out-of-bounds entry, name a file
+  mdBook copies, or rename a file that overwrites the chapter page or sidebar. Each
+  sentence is pinned in `tools/test_build_release.py`.
 - **`tools/install_mdbook.sh`** (run by `tools/install_lectern.sh` unless `MDBOOK` is set): two
   sentences, prefixed `install_mdbook:`. A platform it does not pin ("mdBook 0.5.4 is pinned here
   for x86_64 Linux, ARM Linux and Apple silicon, not {os} {arch}: install mdBook 0.5.4 another
@@ -130,6 +134,10 @@ and this file will say what has not been tested.
   method of ikigai-tutorial's `crates/book-a11y`, and refuses a theme that fails. A range page
   keeps the chapter's heading levels, so it may start at an `h2`. Its alt text and structure are
   the author's.
+- **Shared chapter assets** (`tools/chapter_assets.py`) use relative URLs for the
+  theme, fonts, images and sidebar scripts. The chapter retains its headings, alt text
+  and fragment links. Its no-script sidebar links back to that unit and uses the same
+  shared stylesheets.
 - **mdBook's sidebar toggle and menu bar, repaired on every chapter page.** mdBook 0.5.4's toggle
   is a `<label>` with `aria-controls` (and `aria-expanded` once its script runs), which a label
   may not carry (axe: `aria-allowed-attr`, critical; WCAG 2.2 SC 4.1.2). It cannot take focus,
@@ -184,6 +192,9 @@ which no one has evaluated.
 | Chapter page, sample units, before the sidebar repair | Fail | axe-core 4.10.3 in jsdom 26.1.0 (Node 22.24.0, ikigai-tutorial's `a11y/book-dom.mjs` loader, scripts run, `color-contrast` and `target-size` off as there): `aria-allowed-attr` (critical) on `label#mdbook-sidebar-toggle`; `region` (moderate) on that label and on `.menu-title`. The dispatcher found the same in Chromium. |
 | Chapter page, sample units (`retrieval` whole, `spacing` a range), after the repair | Pass | 2026-12-27, the same jsdom run on `sample/release`: 36 rules passed, 0 violations, 3 incomplete (`aria-hidden-focus`, `landmark-one-main`, `page-has-heading-one`, none with a node) on each. With the ikigai Book's own `js/a11y.js` added to the sample book: 37 passed, 0 violations, one sidebar button. |
 | Chapter page, sample units, in a browser | Pass, in part | Firefox 159.0 headless, 2026-12-27: no sideways scrolling at 320 CSS px on both units (`scrollWidth` 308 = `clientWidth` 308); the toggle button closes and reopens the sidebar, `aria-expanded` following, with the label hidden. Keyboard Tab order was not exercised (no browser driver here), and color contrast was not run in a browser; the builder's gate measures it. |
+| Chapter assets and refusals | Pass | `tools/test_build_release.py` checks the asset sentences, relative links after moving the release, the theme and the sidebar repair script. |
+| Rebuilt sample chapters in a browser | Pass | 2026-12-30, Playwright 1.66.1 and Chromium 161.0.8219.4 on both pages at 320 CSS px. No overflow, failed HTTP responses or off-site requests. Tab reached the toggle. Enter opened the sidebar and Space closed it, with `aria-expanded` following. With scripts disabled the sidebar linked to the current unit. |
+| Rebuilt sample chapters checked with axe-core | Pass | axe-core 4.14.1 in the same browser run passed 33 rules on retrieval and 42 on spacing, with zero violations and zero incomplete results on each. |
 | Unit forms (Lectern decks) checked in a browser and by an automated engine | Blocked | the sample's deck forms exist but have not been checked in a browser |
 | Unit forms read by a screen reader | Blocked | no screen-reader session has been run |
 
@@ -227,6 +238,7 @@ output people read.
 
 ### Change history
 
+- 2026-12-30: shared chapter assets, asset refusals and checks of the rebuilt sample.
 - 2026-12-27: chapter units: repair mdBook's sidebar toggle and menu bar on every chapter page;
   the include, container and mdBook ERROR refusals; the installer's platform sentence; the
   dispatcher's and this change's axe-core and browser results.

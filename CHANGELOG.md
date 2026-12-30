@@ -2,6 +2,11 @@
 
 ## 0.2.2 (unreleased)
 
+- Chapter units from the same book now share one copy of their assets. Only files
+  referenced by the retained pages or listed in a chapter unit's `assets` array ship
+  from the book's source directory. Missing entries and source files that replace
+  generated pages stop the build. Serve the rebuilt sample with its `v1/assets/` folder.
+
 - Fourth round of ledger #4466: a short key builds beside a picture, a font, an SVG or an
   ordinary `book.toml`; a deck's built check also reads its slides as rendered, so a key with
   a link, HTML or a quoted line break inside it is refused; both parsers find a directive

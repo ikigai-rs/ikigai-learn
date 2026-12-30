@@ -230,14 +230,38 @@ refused: install mdBook 0.5.4 another way and set `MDBOOK` to it, and `install_l
 then fetches none. It is pinned because a
 release must rebuild byte for byte at its tag for years, unlike ikigai-tutorial's CI, which
 takes the newest mdBook on purpose to find breakage early. 0.5.4 is the newest release and the
-one ikigai-tutorial's Books are measured on. The release keeps the chapter's page and every
-asset it loads under `{r}/unit/{u}/page/` (mdBook's fonts and its inline SVG icons included,
-so nothing loads from another host), and `sections.json`, one entry per heading anchor kept.
-For a range, the page's `<main>` holds only the range, and only its headings are sections.
+one ikigai-tutorial's Books are measured on. The release keeps the chapter page and its
+no-script sidebar under `{r}/unit/{u}/page/`. The unit's `sections.json` has one entry per
+heading anchor kept. For a range, the page's `<main>` holds only the range, and only its
+headings are sections.
 
-**What ships.** Every file under the book's `src/` that is not Markdown goes into the release,
-in every chapter unit of that book, whether the chapter uses it or not, because mdBook copies
-them all. Nothing private may sit under `src/`.
+**What ships.** All units from one book share a directory at
+`{r}/assets/{course}/{first-unit}/`, named for the first unit of that book in module order.
+Serve the entire release together under any folder. Relative URLs lead from the pages to
+one copy of each file, and the sidebar and heading links stay in the current unit. Books
+have separate directories so two books can use the same file name for different pictures.
+
+The builder starts with each finished page **after** cutting the range. It follows local
+links, images, scripts, stylesheets and their dependencies, including CSS `@import` and
+`url()` references. The bundled fonts keep their licenses. A file under the book's source
+directory (normally `src/`) ships only if a page uses it or a unit names it explicitly.
+A file mentioned only in a comment, code example or omitted range stays out. The builder
+refuses a source file that would overwrite the generated chapter page or `toc.html`.
+
+For files loaded only by scripts, add a line such as `assets = ["kernel.wasm"]` to the
+chapter's `[unit.spacing]` table in `course.toml`. List individual paths relative to the
+book's source directory. The builder refuses missing files, directories, paths outside
+that directory and files mdBook does not copy as assets. The shared directory preserves
+the book's asset layout. A script beside the kernel can use
+`new URL("kernel.wasm", document.currentScript.src)` while it runs, or
+`new URL("kernel.wasm", import.meta.url)` in a module. A bare `fetch("kernel.wasm")`
+would resolve relative to the unit page.
+
+**Six-range measurement.** The `six_ranges` fixture in `tools/test_build_release.py` uses
+the sample book with six headings, one shared curve image, a 1 MiB stand-in for a
+script-loaded kernel and an unused 13-byte draft. Summing regular file sizes across the
+chapter-only release gave 10,949,648 bytes before sharing and 1,912,823 bytes after,
+a reduction of 82.5%. The test compares every path and byte across two builds.
 
 **Includes.** mdBook reads `{{#include}}`, `{{#rustdoc_include}}` and `{{#playground}}` files
 relative to the file that names them. The book is built where it sits in the course, and an
@@ -395,7 +419,7 @@ refused by its line only, never its text.
   any include (at every depth), symlink, slide, partial or other file whose resolved path is
   under it. A chapter unit reads its chapter, the files it includes, and everything in its
   book's directory (the build copies it whole: `additional-css` and `-js`, `theme/`, and
-  `src/`, whose files mdBook copies into the page). A linked directory is entered, as the
+  `src/`, which mdBook copies into its temporary output). A linked directory is entered, as the
   build's copy enters it, each real directory once so a link loop ends. Each parent of a
   resolved path is compared with `sealed/` as a file (`os.path.samefile`), never as text, so
   `SEALED/` on a file system that ignores case is refused too.
