@@ -170,7 +170,9 @@ and this file will say what has not been tested.
   `test_browser_fragments` checks that `#top` and text fragments stay local.
   Links to places listed in a book's `linked` (ledger #5509) lead to the published page
   and carry the same “Leaves this course.” description; `LinkedPlaces.test_linked_pages`
-  checks it on each. The refusal for an unlisted link reads: “The unit 'lesson' has the
+  checks it on each. A link that climbs out of the book, or starts with a slash, used to stay
+  in the page and lead nowhere; `test_links_that_climb_out` checks that it is refused or leads
+  to a listed place. The refusal for an unlisted link reads: “The unit 'lesson' has the
   link '../other/x.html#s' in 'building/checking.html', which matches nothing in the book
   and would lead to 'https://books.example/v1/other/x.html': add the published address that
   contains it to linked under [book."books/learning"] in course.toml, or change the link.”

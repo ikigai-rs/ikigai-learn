@@ -463,13 +463,17 @@ def site_parts(address):
     return origin, [part for part in path.split("/") if part]
 
 
-def covered(address, linked):
-    origin, parts = site_parts(address)
-    for place in linked:
-        place_origin, place_parts = site_parts(place)
-        if origin == place_origin and parts[:len(place_parts)] == place_parts:
-            return True
-    return False
+def covered(address, linked, published=None):
+    """Whether a listed place holds this address. A place that holds the book itself, such as
+    the root of a site of Books, does not cover the book's own pages: a link there that matches
+    nothing in the book is a mistake."""
+    def holds(place, address):
+        (origin, parts), (other, below) = site_parts(place), site_parts(address)
+        return origin == other and below[:len(parts)] == parts
+
+    own = published is not None and holds(published, address)
+    return any(holds(place, address) and not (own and holds(place, published))
+               for place in linked)
 
 
 class FragmentTargets(HTMLParser):
@@ -513,8 +517,9 @@ def chapter_links(chapters, out, page, text, omitted, published, where, linked=(
             joined += "/"
         address = f"{site.scheme}://{site.netloc}{quote(joined)}"
         # An encoded slash or backslash is one segment to a browser and maybe two to a server.
-        plain = not re.search(r"%(2f|5c)", link.path, re.I)
-        return address, plain and covered(address, linked)
+        # Two leading slashes or backslashes name another host to a browser.
+        plain = not re.search(r"%(2f|5c)|^[\\/]{2}", link.path, re.I)
+        return address, plain and covered(address, linked, published)
 
     def leave(url, link, path):
         address, listed = away(url, link, path)
@@ -522,7 +527,7 @@ def chapter_links(chapters, out, page, text, omitted, published, where, linked=(
             return None
         if leads is not None:
             leads.add(address)
-        return address + url.strip()[len(link.path):]
+        return address + url[len(link.path):]
 
     def unlisted(url, link, path):
         address, _ = away(url, link, path)
@@ -532,16 +537,30 @@ def chapter_links(chapters, out, page, text, omitted, published, where, linked=(
             f"under [book.{json.dumps(where)}] in course.toml, or change the link."
         )
 
+    def unresolved(url):
+        return chapter_assets.AssetError(
+            f"has an unresolved link {url!r} in {page.as_posix()!r}: "
+            "link to a chapter, a file in the book or a heading on this page; "
+            "for a page on another site or Book, use its full https:// address."
+        )
+
     def navigate(url):
-        link = urlsplit(url.strip())
+        # Browsers and urlsplit drop tabs and line breaks. Keep `url` in step with `link.path`.
+        url = re.sub(r"[\t\r\n]", "", url).strip()
+        link = urlsplit(url)
         path = unquote(link.path)
-        if link.scheme or link.netloc or path.startswith("/"):
+        if link.scheme or link.netloc:
             return url
         relative = Path(posixpath.normpath(page.parent / path)) if path else page
-        if ".." in relative.parts:
-            # Outside this book. The asset walker still checks folder links.
-            return leave(url, link, path) or url
         folder = path.endswith("/") or path.rsplit("/", 1)[-1] in (".", "..")
+        if path.startswith("/") or ".." in relative.parts:
+            # Outside this book, where nothing ships with the unit.
+            elsewhere = leave(url, link, path)
+            if elsewhere:
+                return elsewhere
+            if folder:
+                return url  # Use the asset walker's folder guidance.
+            raise unlisted(url, link, path) if published else unresolved(url)
         in_book = (out / relative).is_dir()
         if folder:
             relative /= "index.html"
@@ -563,12 +582,8 @@ def chapter_links(chapters, out, page, text, omitted, published, where, linked=(
         browser_target = fragment.lower() == "top" or link.fragment.startswith(":~:text=")
         if target is None or (target == page and fragment and fragment not in targets
                               and not browser_target):
-            raise chapter_assets.AssetError(
-                f"has an unresolved link {url!r} in {page.as_posix()!r}: "
-                "link to a chapter, a file in the book or a heading on this page; "
-                "for a page on another site or Book, use its full https:// address."
-            )
-        suffix = url.strip()[len(link.path):]
+            raise unresolved(url)
+        suffix = url[len(link.path):]
         if target == page and fragment not in omitted:
             # A self-link to README.md can render as README.html even on index.html.
             return url if relative == page and not folder else quote(page.name) + suffix

@@ -311,6 +311,39 @@ class LinkedPlaces(unittest.TestCase):
                     'contains it to linked under [book."books/learning"] in course.toml, '
                     "or change the link.")
 
+    # A link out of the book, or from the site's root, is not left as it is: nothing is there.
+    def test_links_that_climb_out(self):
+        for link, address in (("../v2/x.html", "https://books.example/v2/x.html"),
+                              ("../x.html", "https://books.example/x.html"),
+                              ("/x.html", "https://books.example/x.html"),
+                              ("../v1/nope.html", "https://books.example/v1/nope.html")):
+            with self.subTest(link=link):
+                with self.assertRaises(builder.Refusal) as error:
+                    self.build(f"[Read]({link})", settings=LINKED)
+                self.assertIn(f"would lead to {address!r}", str(error.exception))
+                with self.assertRaisesRegex(builder.Refusal, "has an unresolved link"):
+                    self.build(f"[Read]({link})", settings="")
+        for link in ("../v1/gonk/x.html", "/v1/gonk/x.html"):
+            with self.subTest(link=link):
+                html, _ = self.build_printing(f"[Read]({link})")
+                self.assertIn('href="https://books.example/v1/gonk/x.html"', html)
+
+    # A sibling Book lists the site's root to link to the main Book. Its own typos stay refused.
+    def test_a_place_that_holds_the_book(self):
+        settings = ('[book."books/learning"]\npublished = "https://books.example/v1/gonk/"\n'
+                    'linked = ["https://books.example/v1/"]')
+        html, _ = self.build_printing("[Read](../index.html)", settings=settings)
+        self.assertIn('href="https://books.example/v1/index.html"', html)
+        with self.assertRaisesRegex(builder.Refusal, "would lead to 'https://books.example/v1/gonk/typo.html'"):
+            self.build("[Read](typo.html)", settings=settings)
+
+    # A browser drops tabs and line breaks from an address. No part of the path is added twice.
+    def test_tabs_in_a_link(self):
+        for link in ("go\tnk/a.html#s", "g\t\t\t\t\t\t\t\tonk/b/../a.html#s"):
+            with self.subTest(link=link):
+                html, _ = self.build_printing(f'<a href="{link}">Read</a>')
+                self.assertIn('href="https://books.example/v1/gonk/a.html#s"', html)
+
     # 7. Only links a reader follows: a load from a listed place is never led there.
     def test_loads_still_refused(self):
         for markup in ('<img src="https://books.example/v1/gonk/logo.png" alt="Logo">',

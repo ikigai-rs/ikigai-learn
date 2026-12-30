@@ -270,7 +270,9 @@ the chapter text) that matches no chapter, file or heading of the book is resolv
 the page's published address, as a browser would. If the result lies under a listed address,
 compared by whole path segments after `..` and percent-encoding are settled, the link leads
 there with its query and fragment kept. `…/gonk/` does not cover `…/gonk-old/x.html`, and a
-path with an encoded slash or backslash is never covered. What is in the book wins: a chapter,
+path with an encoded slash or backslash is never covered. A listed address that contains the
+book itself, such as the root of a site of Books, covers the pages beside the book and not the
+book's own, so a mistyped chapter is still refused. What is in the book wins: a chapter,
 file or heading that matches keeps leading where it did. Images, scripts, stylesheets and
 frames are not links a reader follows, and a load from another host is still refused.
 A link to a Book that is also a unit of this course still leads to that Book's published site.
@@ -296,9 +298,9 @@ heading, footnote or author-supplied ID stays local, as do `#top` and same-page
 text fragments such as `#:~:text=Lesson`. A file mdBook copies, including
 an HTML attachment, still ships with the release. A relative link inside the book
 that matches no chapter, file or local target stops the build and names the page
-and link, and, when the book has `published`, the full address it would lead to. For a page
-published beside the book, such as another Book under the same address, list its place in
-`linked`. For a page on another site, use its full HTTPS address.
+and link, and, when the book has `published`, the full address it would lead to. So does
+a link that climbs out of the book or starts with a slash. For a page published beside the
+book, such as another Book under the same address, list its place in `linked`. For a page on another site, use its full HTTPS address.
 Without `published`, the first link that needs it stops the build
 and the message names the unit and rendered link. A unit without such links needs
 no address.
