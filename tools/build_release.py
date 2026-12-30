@@ -15,7 +15,8 @@ ikigai-learn endpoints read through the kernel (ikigai-fs or ikigai-repo):
 and for an `mdbook-chapter` unit (tools/chapter.py), with mdBook at the pinned version:
 
     {out}/{release}/unit/{unit}/unit.toml           the kind, mdBook version, theme, page
-    {out}/{release}/unit/{unit}/page/               the chapter's page and its assets
+    {out}/{release}/unit/{unit}/page/               the chapter's page and sidebar
+    {out}/{release}/assets/{course}/{first-unit}/  shared files for one book
     {out}/{release}/unit/{unit}/sections.json       one entry per heading anchor kept
 
 It refuses, with one sentence that says what to change, a URL `asset_base`, a unit whose
@@ -713,16 +714,21 @@ def build(course_dir, release, out_dir, pdf):
         (course_out / "manifest.toml").write_bytes(raw)
         # An empty user config, so nothing outside the tag changes the build.
         env = dict(os.environ, XDG_CONFIG_HOME=str(scratch / "config"), HOME=str(scratch))
+        assets = root / "assets" / manifest["name"]
+        assets.mkdir(parents=True)
+        shared = {}
         for unit in order:
             spec = manifest["unit"][unit]
             unit_out = root / "unit" / unit
             if unit in books:
                 unit_out.mkdir(parents=True)
                 page, source = chapter.build_chapter(
-                    unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit])
+                    unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit],
+                    shared.setdefault(books[unit][0].resolve(), assets / unit))
                 (unit_out / "unit.toml").write_text(
                     chapter.unit_toml(spec, theme, page, source), "utf-8")
                 check_self_contained(unit, unit_out)
+                check_self_contained(unit, shared[books[unit][0].resolve()])
                 continue
             deck = scratch / "unit" / unit
             shutil.copytree(course_dir / spec["path"], deck)
@@ -742,7 +748,7 @@ def build(course_dir, release, out_dir, pdf):
                 f'kind = "{kind}"\nlectern = "{pin}"\ntheme = "{theme}"\n', "utf-8")
             check_self_contained(unit, unit_out)
         check_built(root, manifest, order, found)
-        for part in ("course", "unit"):
+        for part in ("course", "unit", "assets"):
             for built in sorted((root / part).iterdir()):
                 target = final / part / built.name
                 if target.exists():

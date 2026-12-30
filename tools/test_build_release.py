@@ -606,8 +606,13 @@ with tempfile.TemporaryDirectory() as tmp:
                           str(Path(tmp) / "out")], capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     unit = Path(tmp) / "out" / "v1" / "unit"
+    sheets = list(unit.parent.rglob("ikigai-learn-theme-*.css"))
+    assert len(sheets) == 1, sheets
     for u in ("retrieval", "spacing"):
-        sheet = next((unit / u / "page").glob("ikigai-learn-theme-*.css")).read_text()
+        page = unit / u / "page" / "practice" / "retrieval.html"
+        href = re.search(r'href="([^"]*ikigai-learn-theme-[^"]+)"', page.read_text())[1]
+        assert (page.parent / href).resolve() == sheets[0]
+        sheet = sheets[0].read_text()
         for var, token in table["variables"].items():
             assert f"    {var}: {signal[token]};" in sheet, (u, var, token)
         assert 'theme = "signal"' in (unit / u / "unit.toml").read_text()
@@ -647,8 +652,8 @@ for u in ("retrieval", "spacing"):
             'for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents">') in page, u
     assert '<label id="mdbook-sidebar-toggle"' not in page, u
     assert '<div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">' in page, u
-    script = re.search(r'<script src="\.\./(ikigai-learn-a11y-[0-9a-f]+\.js)"></script>', page)
-    assert script and (page_dir / script.group(1)).read_text() == chapter.SCRIPT, u
+    script = re.search(r'<script src="([^"]*ikigai-learn-a11y-[0-9a-f]+\.js)"></script>', page)
+    assert script and (page_dir / "practice" / script.group(1)).read_text() == chapter.SCRIPT, u
 assert chapter.repair_page(chapter.repair_page(page)) == chapter.repair_page(page)
 
 # tools/install_mdbook.sh pins three platforms and refuses any other, naming MDBOOK, before

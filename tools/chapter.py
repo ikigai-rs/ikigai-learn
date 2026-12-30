@@ -39,6 +39,8 @@ from html.parser import HTMLParser
 from importlib.resources import files
 from pathlib import Path
 
+import chapter_assets
+
 # The mdBook every release builds with. A release must rebuild byte for byte at its tag
 # for years, so the version is pinned, unlike ikigai-tutorial's CI (which takes the newest
 # mdBook on purpose, to find breakage early). 0.5.4 is the newest release (2026-07-06) and
@@ -612,7 +614,7 @@ def repair_page(text):
     return MENU_BAR.sub('<div id="mdbook-menu-bar" role="banner"', text, count=1)
 
 
-def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book):
+def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared):
     """Build one chapter unit into unit_out/page/ and write its sections. Returns the page's
     path under unit_out."""
     book_dir, config, src, title = book
@@ -687,7 +689,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
             f"{floor:.1f}:1: choose a theme whose pairs pass, or change the mapping in "
             "tools/lectern-mdbook-theme.toml."
         )
-    shutil.copytree(out, unit_out / "page")
+    chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared)
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()
     sections = [
         {"anchor": anchor, "level": level, "heading": heading, "source": source}
