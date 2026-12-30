@@ -358,6 +358,23 @@ key_checks = [
      f"at line {WELCOME_LINES + 2}: a `@key` directive puts an answer key in the unit's source, "
      "which every renderer reads: remove it and put the key in the unit's file under the "
      "course's sealed path."),
+    # Third round, 2: `<!--` and `@key` on different lines, `@keys`, `@question` on the next
+    # line with an answer field.
+    (slide_text("\n<!--\n@key why-test made-up\n-->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 2}: a `@key` directive puts an answer key in the unit's source, "
+     "which every renderer reads: remove it and put the key in the unit's file under the "
+     "course's sealed path."),
+    (slide_text("\n<!-- @keys: why-test made-up -->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 2}: a `@key` directive puts an answer key in the unit's source, "
+     "which every renderer reads: remove it and put the key in the unit's file under the "
+     "course's sealed path."),
+    (slide_text("\n<!--\n@question id=q kind=short\nprompt: P\nanswer: made-up\n-->\n"), None,
+     f"build_release: The unit 'intro' has a malformed question in units/intro/slides/01-welcome.md "
+     f"at line {WELCOME_LINES + 5}: the question `q` has the field `answer`, which puts its key in "
+     "the unit's source: remove it and put the key in the unit's file under the course's sealed "
+     "path."),
     (slide_text("\n<!-- @question id=why-test kind=short\nprompt: Again?\n-->\n",
                 "units/intro/slides/01-welcome.md"), None,
      "build_release: The unit 'intro' has the question id 'why-test' twice, in "

@@ -145,29 +145,40 @@ const KEY_IN_SOURCE: &str = "a `@key` directive puts an answer key in the unit's
      every renderer reads: remove it and put the key in the unit's file under the course's \
      sealed path.";
 
-/// Where `<!--`, then `@question` or `@key` in any case, sits in `line`: the byte offset of
-/// `<!--`, the word as written, and what follows it. The word ends at a space, `-->` or the
-/// line's end, so `@keyboard` is no directive.
-fn opening(line: &str) -> Option<(usize, &str, &str)> {
-    let mut from = 0;
-    while let Some(at) = line[from..].find("<!--") {
+/// Where a directive opens in `lines[i]`, at or after byte `from`: the byte offset of `<!--`,
+/// the word as written, the index of the word's line, and what follows the word. The word is
+/// `@` then letters, digits, `-` and `_`, ending at anything else, and is `question`, `key`
+/// or `keys` in any case: `@key:` and `@key=` are `@key`, and `@keyboard` is no directive.
+/// `<!--` and the word may sit on different lines, with only blank lines between them.
+fn opening<'a>(
+    lines: &[&'a str],
+    i: usize,
+    from: usize,
+) -> Option<(usize, &'a str, usize, &'a str)> {
+    let line = lines[i];
+    let mut from = from;
+    while let Some(at) = line.get(from..).and_then(|l| l.find("<!--")) {
         let start = from + at;
-        let rest = line[start + 4..].trim_start();
+        let mut rest = &line[start + 4..];
+        let mut k = i;
+        if rest.trim().is_empty() {
+            k = i + 1;
+            while k < lines.len() && lines[k].trim().is_empty() {
+                k += 1;
+            }
+            rest = lines.get(k).copied().unwrap_or("");
+        }
+        let rest = rest.trim_start();
         if let Some(after_at) = rest.strip_prefix('@') {
-            for word in ["question", "key"] {
-                let n = word.len();
-                if after_at.len() >= n
-                    && after_at.is_char_boundary(n)
-                    && after_at[..n].eq_ignore_ascii_case(word)
-                {
-                    let after = &after_at[n..];
-                    if after.is_empty()
-                        || after.starts_with(char::is_whitespace)
-                        || after.starts_with("-->")
-                    {
-                        return Some((start, &after_at[..n], after));
-                    }
-                }
+            let n = after_at
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                .unwrap_or(after_at.len());
+            let word = &after_at[..n];
+            if ["question", "key", "keys"]
+                .iter()
+                .any(|w| word.eq_ignore_ascii_case(w))
+            {
+                return Some((start, word, k, &after_at[n..]));
             }
         }
         from = start + 4;
@@ -212,19 +223,18 @@ fn raw_directives<'a>(
             }
             if inside {
                 // A key is a key in a code example too.
-                let mut rest = line;
-                while let Some((at, word, after)) = opening(rest) {
-                    if word.eq_ignore_ascii_case("key") {
+                let mut from = 0;
+                while let Some((at, word, _, _)) = opening(&lines, i, from) {
+                    if !word.eq_ignore_ascii_case("question") {
                         return Err(refuse(i + 1, KEY_IN_SOURCE));
                     }
-                    rest = &rest[at + 4..];
-                    let _ = after;
+                    from = at + 4;
                 }
                 i += 1;
                 continue;
             }
         }
-        let Some((at, word, after)) = opening(line) else {
+        let Some((at, word, k, after)) = opening(&lines, i, 0) else {
             i += 1;
             continue;
         };
@@ -236,7 +246,7 @@ fn raw_directives<'a>(
                  with no text, indent or list marker before it.",
             ));
         }
-        if word.eq_ignore_ascii_case("key") {
+        if !word.eq_ignore_ascii_case("question") {
             return Err(refuse(start, KEY_IN_SOURCE));
         }
         if word != "question" {
@@ -245,6 +255,7 @@ fn raw_directives<'a>(
                 "write the directive as `@question`, in lowercase.",
             ));
         }
+        i = k;
         let mut fields: Vec<(usize, &str)> = Vec::new();
         let head;
         if let Some((h, tail)) = after.split_once("-->") {
@@ -259,7 +270,7 @@ fn raw_directives<'a>(
             head = after;
             let mut j = i + 1;
             while j < lines.len() && !lines[j].contains("-->") {
-                if opening(lines[j]).is_some() {
+                if opening(&lines, j, 0).is_some() {
                     return Err(refuse(
                         j + 1,
                         "a directive starts inside another one: close the first with `-->` \
@@ -362,33 +373,31 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
         let Some((name, value)) = attr.split_once('=') else {
             return Err(refuse(
                 line,
-                format!("the attribute `{attr}` has no value: write it as `name=value`."),
+                "an attribute has no value: write each attribute as `name=value`.".into(),
             ));
         };
-        let slot = match name {
-            "id" => &mut id,
-            "kind" => &mut kind,
-            "minutes" => &mut minutes,
-            "check" => &mut checks,
-            "answer" | "key" => {
-                return Err(refuse(
-                    line,
-                    format!(
+        let slot =
+            match name {
+                "id" => &mut id,
+                "kind" => &mut kind,
+                "minutes" => &mut minutes,
+                "check" => &mut checks,
+                "answer" | "key" => {
+                    return Err(refuse(
+                        line,
+                        format!(
                         "the attribute `{name}` puts an answer key in the unit's source: remove \
                          it and put the key in the unit's file under the course's sealed path."
                     ),
-                ))
-            }
-            other => {
-                return Err(refuse(
+                    ))
+                }
+                _ => return Err(refuse(
                     line,
-                    format!(
-                        "the attribute `{other}` is not one a question has: use id, kind, and \
-                         for an exercise minutes and check."
-                    ),
-                ))
-            }
-        };
+                    "an attribute is not one a question has: use id, kind, and for an exercise \
+                     minutes and check."
+                        .into(),
+                )),
+            };
         if slot.is_some() {
             return Err(refuse(
                 line,
@@ -408,21 +417,21 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
     if !crate::course::is_key(id) {
         return Err(refuse(
             line,
-            format!(
-                "the question id `{id}` is not a key: use letters, digits, dots, hyphens and \
-                 underscores, starting with a letter or digit."
-            ),
+            "the question id is not a key: use letters, digits, dots, hyphens and \
+             underscores, starting with a letter or digit."
+                .into(),
         ));
     }
     let kind = match kind {
         Some("choice") => Kind::Choice,
         Some("short") => Kind::Short,
         Some("exercise") => Kind::Exercise,
-        Some(other) => {
+        Some(_) => {
             return Err(refuse(
                 line,
                 format!(
-                    "the question `{id}` has kind `{other}`: use `choice`, `short` or `exercise`."
+                    "the question `{id}` has a kind no question has: use `choice`, `short` or \
+                     `exercise`."
                 ),
             ))
         }
@@ -465,8 +474,8 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
                     refuse(
                         line,
                         format!(
-                            "the exercise `{id}` has minutes `{m}`: use a whole number of \
-                             minutes, 1 or more."
+                            "the exercise `{id}` has minutes that are not a whole number: \
+                             use a whole number of minutes, 1 or more."
                         ),
                     )
                 })?,
@@ -486,12 +495,12 @@ fn parse_one(unit: &str, raw: &Raw<'_>) -> std::result::Result<Question, Directi
                     ),
                 ))
             }
-            other => {
+            _ => {
                 return Err(refuse(
                     line,
                     format!(
-                        "the exercise `{id}` has check `{other}`: use `script`, `self` or both, \
-                         as `check=script,self`."
+                        "the exercise `{id}` names a check no exercise has: use `script`, \
+                         `self` or both, as `check=script,self`."
                     ),
                 ))
             }

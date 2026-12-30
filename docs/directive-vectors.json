@@ -8,7 +8,7 @@
   {
    "name": "an unknown kind",
    "text": "<!-- @question id=q kind=essay\nprompt: P\n-->",
-   "refusal": "Unit `intro`, line 1: the question `q` has kind `essay`: use `choice`, `short` or `exercise`."
+   "refusal": "Unit `intro`, line 1: the question `q` has a kind no question has: use `choice`, `short` or `exercise`."
   },
   {
    "name": "a choice with one option",
@@ -88,12 +88,12 @@
   {
    "name": "an unknown check",
    "text": "<!-- @question id=e kind=exercise minutes=5 check=robot\nprompt: P\n-->",
-   "refusal": "Unit `intro`, line 1: the exercise `e` has check `robot`: use `script`, `self` or both, as `check=script,self`."
+   "refusal": "Unit `intro`, line 1: the exercise `e` names a check no exercise has: use `script`, `self` or both, as `check=script,self`."
   },
   {
    "name": "zero minutes",
    "text": "<!-- @question id=e kind=exercise minutes=0\nprompt: P\n-->",
-   "refusal": "Unit `intro`, line 1: the exercise `e` has minutes `0`: use a whole number of minutes, 1 or more."
+   "refusal": "Unit `intro`, line 1: the exercise `e` has minutes that are not a whole number: use a whole number of minutes, 1 or more."
   },
   {
    "name": "minutes on a short question",
@@ -178,12 +178,57 @@
   {
    "name": "an attribute with no value",
    "text": "<!-- @question id=q kind short\nprompt: P\n-->",
-   "refusal": "Unit `intro`, line 1: the attribute `kind` has no value: write it as `name=value`."
+   "refusal": "Unit `intro`, line 1: an attribute has no value: write each attribute as `name=value`."
   },
   {
    "name": "an option on a short question",
    "text": "<!-- @question id=q kind=short\nprompt: P\noption a: One\n-->",
    "refusal": "Unit `intro`, line 3: the question `q` is a short question, and only a choice has options: remove them, or make it `kind=choice`."
+  },
+  {
+   "name": "@key: with a colon",
+   "text": "<!-- @key: why-test made-up -->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@key= with an equals sign",
+   "text": "<!-- @key=made-up -->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@key on the line after <!--",
+   "text": "<!--\n@key why-test made-up\n-->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@key after a blank line after <!--",
+   "text": "<!--\n\n  @KEY why-test made-up\n-->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@keys",
+   "text": "<!-- @keys why-test made-up -->",
+   "refusal": "Unit `intro`, line 1: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@keys on the line after <!-- in a fenced example",
+   "text": "```\n<!--\n@keys q made-up\n-->\n```",
+   "refusal": "Unit `intro`, line 2: a `@key` directive puts an answer key in the unit's source, which every renderer reads: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@question on the line after <!-- with an answer field",
+   "text": "<!--\n@question id=q kind=short\nprompt: P\nanswer: made-up\n-->",
+   "refusal": "Unit `intro`, line 4: the question `q` has the field `answer`, which puts its key in the unit's source: remove it and put the key in the unit's file under the course's sealed path."
+  },
+  {
+   "name": "@question: with a colon",
+   "text": "<!-- @question: id=q kind=short\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: the directive must start `@question` followed by a space and its attributes: write `<!-- @question id=… kind=… -->`."
+  },
+  {
+   "name": "an attribute with no value, never shown",
+   "text": "<!-- @question id=q kind=short zebra\nprompt: P\n-->",
+   "refusal": "Unit `intro`, line 1: an attribute has no value: write each attribute as `name=value`."
   }
  ],
  "accepted": [
@@ -207,6 +252,13 @@
   {
    "name": "CRLF line endings",
    "text": "<!-- @question id=q kind=short\r\nprompt: P\r\n-->\r\n",
+   "ids": [
+    "q"
+   ]
+  },
+  {
+   "name": "@keyboard on the line after <!-- is no directive",
+   "text": "<!--\n@keyboard shortcuts\n-->\n<!--\n@question id=q kind=short\nprompt: P\n-->",
    "ids": [
     "q"
    ]

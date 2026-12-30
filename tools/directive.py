@@ -2,16 +2,40 @@
 
 The builder runs this parser over every source a unit is built from, so a release never
 publishes a directive the lift would refuse. Both parsers are pinned to the same vectors,
-docs/directive-refusals.json and docs/card-vectors.json, word for word, so they cannot drift.
+docs/directive-vectors.json and docs/card-vectors.json, word for word, so they cannot drift.
 A refusal names the unit and the line, never the text of the line (it could hold a key).
 """
 import html
 import re
 
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-# `<!--`, then `@question` or `@key` in any case, ending at a space, `-->` or the line's end:
-# `@keyboard` is no directive.
-OPENING = re.compile(r"<!--\s*@(question|key)(?=\s|-->|$)", re.IGNORECASE)
+# A directive's word: `@`, then letters, digits, `-` and `_`, ending at anything else, so
+# `@key:`, `@key=` and `@key-->` are `@key`, and `@keyboard` is another word, no directive.
+WORD = re.compile(r"@([A-Za-z0-9_-]+)")
+WORDS = ("question", "key", "keys")
+
+
+def opening(lines, i, start=0):
+    """(offset of `<!--` in lines[i], the word as written, index of the word's line, what
+    follows the word) for the first `<!--` at or after start in lines[i] whose comment begins
+    `@question`, `@key` or `@keys`, in any case. `<!--` and the word may sit on different
+    lines, with only blank lines between them."""
+    line = lines[i]
+    at = line.find("<!--", start)
+    while at >= 0:
+        rest, k = line[at + 4:], i
+        if not rest.strip():
+            k = i + 1
+            while k < len(lines) and not lines[k].strip():
+                k += 1
+            rest = lines[k] if k < len(lines) else ""
+        rest = rest.lstrip()
+        m = WORD.match(rest)
+        if m and m.group(1).lower() in WORDS:
+            return at, m.group(1), k, rest[m.end():]
+        at = line.find("<!--", at + 4)
+    return None
+
 
 KEY_IN_SOURCE = ("a `@key` directive puts an answer key in the unit's source, which every "
                  "renderer reads: remove it and put the key in the unit's file under the "
@@ -63,25 +87,27 @@ def raw_directives(unit, text, fences=True):
                 fence, inside = (m[0], m[1]), True
             if inside:
                 # A key is a key in a code example too.
-                for found in OPENING.finditer(line):
-                    if found.group(1).lower() == "key":
+                found = opening(lines, i)
+                while found:
+                    if found[1].lower() != "question":
                         refuse(i + 1, KEY_IN_SOURCE)
+                    found = opening(lines, i, found[0] + 4)
                 i += 1
                 continue
-        found = OPENING.search(line)
+        found = opening(lines, i)
         if not found:
             i += 1
             continue
+        at, word, k, after = found
         start = i + 1
-        if found.start() != 0:
+        if at != 0:
             refuse(start, "a directive must start its own line: put `<!--` at the start of the "
                           "line, with no text, indent or list marker before it.")
-        word = found.group(1)
-        if word.lower() == "key":
+        if word.lower() != "question":
             refuse(start, KEY_IN_SOURCE)
         if word != "question":
             refuse(start, "write the directive as `@question`, in lowercase.")
-        after = line[found.end(1):]
+        i = k
         fields = []
         if "-->" in after:
             head, tail = after.split("-->", 1)
@@ -92,7 +118,7 @@ def raw_directives(unit, text, fences=True):
             head = after
             j = i + 1
             while j < len(lines) and "-->" not in lines[j]:
-                if OPENING.search(lines[j]):
+                if opening(lines, j):
                     refuse(j + 1, "a directive starts inside another one: close the first "
                                   "with `-->` on a line of its own.")
                 fields.append((j + 1, lines[j]))
@@ -135,15 +161,15 @@ def parse_one(unit, line, head, fields):
     attrs = {}
     for attr in head.split():
         if "=" not in attr:
-            refuse(line, f"the attribute `{attr}` has no value: write it as `name=value`.")
+            refuse(line, "an attribute has no value: write each attribute as `name=value`.")
         name, value = attr.split("=", 1)
         if name in ("answer", "key"):
             refuse(line, f"the attribute `{name}` puts an answer key in the unit's source: "
                          "remove it and put the key in the unit's file under the course's "
                          "sealed path.")
         if name not in ("id", "kind", "minutes", "check"):
-            refuse(line, f"the attribute `{name}` is not one a question has: use id, kind, and "
-                         "for an exercise minutes and check.")
+            refuse(line, "an attribute is not one a question has: use id, kind, and for an "
+                         "exercise minutes and check.")
         if name in attrs:
             refuse(line, f"the attribute `{name}` is given twice: give it once.")
         attrs[name] = value
@@ -152,15 +178,15 @@ def parse_one(unit, line, head, fields):
         refuse(line, "the question has no id: add `id=` with a name of letters, digits, dots, "
                      "hyphens and underscores.")
     if not KEY.match(qid):
-        refuse(line, f"the question id `{qid}` is not a key: use letters, digits, dots, hyphens "
-                     "and underscores, starting with a letter or digit.")
+        refuse(line, "the question id is not a key: use letters, digits, dots, hyphens and "
+                     "underscores, starting with a letter or digit.")
     kind = attrs.get("kind")
     if kind is None:
         refuse(line, f"the question `{qid}` has no kind: add `kind=choice`, `kind=short` or "
                      "`kind=exercise`.")
     if kind not in ("choice", "short", "exercise"):
-        refuse(line, f"the question `{qid}` has kind `{kind}`: use `choice`, `short` or "
-                     "`exercise`.")
+        refuse(line, f"the question `{qid}` has a kind no question has: use `choice`, `short` "
+                     "or `exercise`.")
     if kind != "exercise" and ("minutes" in attrs or "check" in attrs):
         refuse(line, f"the question `{qid}` is a {kind} question, and only an exercise has "
                      "minutes or a check: remove them, or make it `kind=exercise`.")
@@ -171,8 +197,8 @@ def parse_one(unit, line, head, fields):
     if minutes is not None:
         if not (minutes.isascii() and minutes.isdigit()) or int(minutes) < 1 \
                 or int(minutes) > 0xFFFFFFFF:
-            refuse(line, f"the exercise `{qid}` has minutes `{minutes}`: use a whole number of "
-                         "minutes, 1 or more.")
+            refuse(line, f"the exercise `{qid}` has minutes that are not a whole number: use a "
+                         "whole number of minutes, 1 or more.")
         minutes = int(minutes)
     checks = []
     for c in (attrs["check"].split(",") if "check" in attrs else []):
@@ -180,8 +206,8 @@ def parse_one(unit, line, head, fields):
             refuse(line, f"the exercise `{qid}` asks for a `person` check, which is reserved "
                          "and not built yet: use `script` or `self`.")
         if c not in ("script", "self"):
-            refuse(line, f"the exercise `{qid}` has check `{c}`: use `script`, `self` or both, "
-                         "as `check=script,self`.")
+            refuse(line, f"the exercise `{qid}` names a check no exercise has: use `script`, "
+                         "`self` or both, as `check=script,self`.")
         if c in checks:
             refuse(line, f"the exercise `{qid}` names the check `{c}` twice: name it once.")
         checks.append(c)
