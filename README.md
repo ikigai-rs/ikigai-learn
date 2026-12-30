@@ -259,7 +259,8 @@ first chapter has another name.
 After cutting the range the builder checks links to this chapter's omitted headings.
 For example, in the spacing range above, `#retrieval-practice` leads to
 `https://books.example/learning/practice/retrieval.html#retrieval-practice`. A retained
-heading, footnote or author-supplied ID stays local. A file mdBook copies, including
+heading, footnote or author-supplied ID stays local, as do `#top` and same-page
+text fragments such as `#:~:text=Lesson`. A file mdBook copies, including
 an HTML attachment, still ships with the release. A relative link inside the book
 that matches no chapter, file or local target stops the build and names the page
 and link. For a page on another site or Book, use its full HTTPS address.

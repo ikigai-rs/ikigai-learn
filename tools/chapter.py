@@ -448,7 +448,10 @@ def chapter_links(chapters, out, page, text, omitted, published, where):
         if target is None and (folder or (out / relative).is_dir()):
             return url  # Use the asset walker's folder guidance.
         fragment = unquote(link.fragment)
-        if target is None or (target == page and fragment and fragment not in targets):
+        # Browsers handle top and text fragments without an element ID.
+        browser_target = fragment.lower() == "top" or link.fragment.startswith(":~:text=")
+        if target is None or (target == page and fragment and fragment not in targets
+                              and not browser_target):
             raise chapter_assets.AssetError(
                 f"has an unresolved link {url!r} in {page.as_posix()!r}: "
                 "link to a chapter, a file in the book or a heading on this page; "

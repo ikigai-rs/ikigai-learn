@@ -92,6 +92,13 @@ class ChapterLinks(unittest.TestCase):
         self.assertIn("assets/test/lesson/notes.txt", html)
         self.assertNotIn("Leaves this course.", html)
 
+    def test_browser_fragments(self):
+        for link in ("#top", "#:~:text=Lesson"):
+            with self.subTest(link=link):
+                page = self.build(f"[Read]({link})", settings="")
+                self.assertIn(f'href="{link}"', page)
+                self.assertNotIn("Leaves this course.", page)
+
     def test_unresolved_links(self):
         (self.src / "hidden.md").write_text("# Hidden\n")
         for link, rendered in (("hidden.md", "hidden.html"), ("lost.html", "lost.html"),
