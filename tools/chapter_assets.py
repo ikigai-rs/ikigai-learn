@@ -1,4 +1,5 @@
 """Relocate mdBook loads while keeping each unit's navigation beside its page."""
+import filecmp
 import hashlib
 import os
 import re
@@ -10,6 +11,10 @@ from urllib.parse import quote, unquote, urlsplit
 
 import tinycss2
 from tinycss2.serializer import serialize_string_value
+
+
+class AssetError(Exception):
+    """A chapter dependency the builder cannot safely publish."""
 
 
 def relative(target, parent):
@@ -149,6 +154,15 @@ def publish(out, page, local, shared, named, src):
     seen = set()
     used = set()
 
+    def share(document, destination):
+        if not destination.exists():
+            shutil.copyfile(document, destination)
+        elif not filecmp.cmp(document, destination, shallow=False):
+            raise AssetError(
+                f"needs different bytes for the shared file {document.relative_to(out).as_posix()!r}: "
+                "enable hash-files in book.toml or give the files distinct names."
+            )
+
     def relocate(url):
         url = url.strip()
         if not url or url.startswith(("#", "/", "?")):
@@ -186,8 +200,7 @@ def publish(out, page, local, shared, named, src):
         # The shared tree has mdBook's layout. Inspect nested loads but keep the
         # original bytes, including the content hashes mdBook put in their names.
         used.add(destination)
-        if not destination.exists():
-            shutil.copyfile(document, destination)
+        share(document, destination)
         suffix = document.suffix.lower()
         if suffix in (".html", ".htm", ".svg"):
             Page(relocate).render(document.read_text("utf-8", errors="replace"))
@@ -198,5 +211,5 @@ def publish(out, page, local, shared, named, src):
     # with a matching name as a renderer license.
     for name in ("fonts/OPEN-SANS-LICENSE.txt", "fonts/SOURCE-CODE-PRO-LICENSE.txt"):
         if (out / name).is_file() and not (src / name).exists() and (shared / "fonts").is_dir():
-            shutil.copyfile(out / name, shared / name)
+            share(out / name, shared / name)
     return used

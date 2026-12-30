@@ -719,8 +719,11 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
                 f"The unit {unit!r} names the asset {name!r}, which mdBook did not build "
                 "as an asset: name a file mdBook copies or remove it from assets."
             )
-    used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
-                                  spec.get("assets", []), work_src)
+    try:
+        used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
+                                      spec.get("assets", []), work_src)
+    except chapter_assets.AssetError as error:
+        raise Refusal(f"The unit {unit!r} {error}") from error
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()
     sections = [
         {"anchor": anchor, "level": level, "heading": heading, "source": source}

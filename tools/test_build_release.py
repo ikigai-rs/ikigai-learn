@@ -730,6 +730,19 @@ with tempfile.TemporaryDirectory() as tmp:
         assert f'href="{name}"' in (directory / "toc.html").read_text()
 
 
+# With hashing disabled the two chapters generate different sidebars called toc.js.
+def unhashed_book(course):
+    shutil.rmtree(course)
+    script_book(course)
+    with (course / "books/learning/book.toml").open("a") as config:
+        config.write("\n[output.html]\nhash-files = false\n")
+
+
+assert refusal(unhashed_book) == (
+    "build_release: The unit 'root' needs different bytes for the shared file 'toc.js': "
+    "enable hash-files in book.toml or give the files distinct names.")
+
+
 # Measure a chapter-only release using the same input on both sides of the change.
 # The kernel is a fixed-size stand-in, not a copy of the ikigai Book.
 def six_ranges(course):
