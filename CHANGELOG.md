@@ -3,11 +3,16 @@
 ## 0.2.2 (unreleased)
 
 - Add inline questions and exercises: one `@question` HTML-comment directive for decks and
-  chapters, parsed with refusals naming the unit and line, lifted to
-  `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` with provenance and a card;
-  sealed keys at `sealed/keys/{u}.toml`, served only under
-  `urn:cap:learn:key:read:course:id:{c}`; the builder refuses key-like content in a source.
-  A unit's JSON gains a `questions` list.
+  chapters, parsed with refusals naming the unit and line (never the line's text), lifted to
+  `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` with provenance and a card whose
+  text is plain and which a renderer escapes; sealed keys at `sealed/keys/{u}.toml`, served
+  only under `urn:cap:learn:key:read:course:id:{c}`, never cached. The release builder runs
+  the same parser over every source a unit reads (shared vectors in
+  `docs/directive-vectors.json`), refuses anything under `sealed/` read into a unit, and
+  refuses a key's text in a unit's source or in the built release. A unit's JSON gains a
+  `questions` list. A fence marker followed by a backtick on its line is inline code, not a
+  fence, for the slide split too. The sample's `retrieval` unit is now a range that does not
+  overlap `spacing`, and the sample declares questions with made-up keys.
 - Add class offerings with per-class permissions, persistent pages, course and teacher
   listings, and a clock-aware catalog. Hosts opt in with the class space and its storage
   grants. Existing course, release, and teacher files do not change.

@@ -17,12 +17,17 @@
 //! is reserved and refused). Each later line is a field, `name: value`: `prompt` (required),
 //! `option ID` (a choice's options, two or more), and `predict` (an exercise's prediction,
 //! asked before the task). A line that starts with whitespace continues the field above it.
-//! A directive never holds a key: an `answer` or `key` field, or a `@key` directive, is
-//! refused, since keys live under the course's sealed path ([`crate::key`]).
+//! `<!--` starts its line and `-->` stands alone on the closing line. A directive never holds
+//! a key: an `answer` or `key` attribute or field, or a `@key` directive in any case (in a
+//! fenced example too), is refused, since keys live under the course's sealed path
+//! ([`crate::key`]). A refusal names the unit and the line, never the line's text. The
+//! builder's parser, `tools/directive.py`, is pinned to the same vectors
+//! (`docs/directive-vectors.json`).
 //!
 //! The lift reads the unit's built files at a release, through the kernel: a deck's
 //! `assembled.md` (each directive's provenance is its slide and that slide's source file) and
-//! a chapter's page (its provenance is the section heading above it). The builder cuts a
+//! a chapter's page (its provenance is the section heading above it), read with no fence
+//! handling ([`parse_page`]): mdBook has escaped every fenced example. The builder cuts a
 //! chapter range's page to the range, so a directive belongs to the unit whose range holds it.
 //!
 //! | Name | Answer |

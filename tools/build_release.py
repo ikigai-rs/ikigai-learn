@@ -27,7 +27,11 @@ the course directory or names no file, an ERROR line from mdBook, a course theme
 AA contrast, an mdBook that is not the pinned version, a name that cannot be a key in a
 `urn:iki:learn:` name, an unset or mismatched LECTERN_COMMIT, and a built page that loads anything
 from another host (a release must be self-contained: a viewer's request to a CDN is a request
-nobody here controls). A refused build writes nothing.
+nobody here controls). For questions (tools/directive.py, the README's "What the builder
+refuses"), it refuses anything under sealed/ read into a unit, a directive the lift would
+refuse (naming the source file and line), a unit's key in its sources or in the built release,
+a directive in two units, a key for an undeclared question and a self check with no key. A
+refused build writes nothing.
 
 Run it with the Python of the environment tools/install_lectern.sh made, with LECTERN_COMMIT
 set to the commit installed there:

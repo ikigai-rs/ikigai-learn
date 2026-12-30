@@ -315,33 +315,48 @@ prompt: Write the three techniques from memory, then compare.
 -->
 ```
 
-The grammar, which `ikigai_learn::question::parse` implements:
+The grammar, which `ikigai_learn::question::parse` and the builder's `tools/directive.py`
+implement alike (both pinned to `docs/directive-vectors.json`, word for word):
 
 ```text
-directive = "<!--" ws "@question" attrs NL { field NL } "-->"
+directive = "<!--" ws "@question" attrs NL { field NL } "-->" NL
 attrs     = { ws name "=" value }      ; id (required), kind (required), minutes, check
 kind      = "choice" | "short" | "exercise"
 field     = "prompt:" text              ; required, once
           | "option" ws ID ":" text     ; choice only, two or more
           | "predict:" text             ; exercise only, asked before the task
           | ws text                     ; continues the field above
+          | ""                          ; a blank line ends a continuation
 ```
 
+- `<!--` starts its line, with no text, indent or list marker before it, and `-->` stands
+  alone on the line that closes the directive (or ends the one-line form, with nothing after
+  it). `@question` is written in lowercase; `@Question` is refused, and `@keyboard` is no
+  directive. A directive never closed by the end of the file is refused, and so is one that
+  starts inside another.
 - `id` is a key, unique in its unit and in its page: two units cut from one chapter never
-  share an id, and the builder refuses a page that repeats one.
+  share an id, and the builder refuses a directive that falls in two units' ranges.
 - **An exercise states its own time**: `minutes=` is required on an exercise, and the card
   shows it beside the unit's reading time; it never counts toward the unit's six minutes.
 - **Checks**: `check=script` (a program compares the answer, ledger #4150
   sandbox), `check=self` (the learner compares their answer with the key), or
   both. `person` is reserved and refused until it is built.
 - **The key stays sealed until hand-in**: a `self` check declares that it needs the key
-  afterwards (`"selfCheckOpens": "after-hand-in"`); how a host opens one key to one learner
-  after a hand-in is a later item, and nothing here opens one.
-- A directive inside fenced code is an example, not a question. A directive never holds a key:
-  an `answer`, `key`, `correct` or `solution` field, or a `@key` directive, is refused.
+  afterwards (`"selfCheckOpens": "after-hand-in"`), and the builder refuses a `self` check
+  with no key; how a host opens one key to one learner after a hand-in is a later item, and
+  nothing here opens one.
+- A directive inside fenced code in Markdown is an example, not a question; a line that
+  starts with inline code in three backticks (`` ```x``` ``) is no fence. A built chapter
+  page has no fences: mdBook has already escaped a fenced example, so the lift reads the
+  page's HTML with no fence handling, and a page that shows a Markdown fence keeps its later
+  questions.
+- A directive never holds a key: an `answer` or `key` attribute, an `answer`, `key`,
+  `correct` or `solution` field, or a `@key` directive in any case, a fenced example
+  included, is refused.
 
-Each refusal is one sentence naming the unit and the line: `Unit `intro`, line 3: the question
-has no id: add `id=` with a name of letters, digits, dots, hyphens and underscores.`
+Each refusal is one sentence naming the unit and the line, never the text of the line (it
+could hold a key): `Unit `intro`, line 3: the question has no id: add `id=` with a name of
+letters, digits, dots, hyphens and underscores.`
 
 **The lift.** `urn:iki:learn:question:unit:name:{u}:release:id:{r}:id:{q}` reads the unit's
 built files through the kernel, cacheable and hanging from their golden threads: a deck's
@@ -352,23 +367,51 @@ the unit whose range holds it. The unit's JSON lists its questions. A learner's 
 part of this.
 
 **Sealed keys.** Keys are per-unit TOML files at `sealed/keys/{u}.toml` in the course
-repository (`[question.{q}]` with `answer = …`), outside every path a renderer reads. A host
-mounts each course's keys at its tag as `urn:file:{sealed}/{c}/{r}/` on a store no course
-reader holds, and serves `key::space(sealed)`. The key answers only under
-`urn:cap:learn:key:read:course:id:{c}` (the published `key::holder_grant(sealed, c)`), never
-cached, and reads only that course's files; a course reader, a learner, another course's key
-holder and a holder of the file scope alone are Denied (`tests/question.rs`). The builder
-refuses, with a sentence, a `@key` directive in any deck or chapter source, a declared
-question's key shown in its own directive, a question id repeated in one source file, and a
-unit whose path holds or sits in `sealed/`. A choice's key is an option id, which its directive
-names on purpose, so only a short answer's or an exercise's key is matched against it.
+repository (`[question.{q}]` with `answer = …`, and `taught = true` for a question whose
+answer the unit teaches in its own words), outside every path a renderer reads. **A course
+repository that holds keys must be private: its keys are plain text.** A host mounts each
+course's keys at its tag as `urn:file:{sealed}/{c}/{r}/` on a store no course reader holds,
+and serves `key::space(sealed)`. The key answers only under
+`urn:cap:learn:key:read:course:id:{c}` (the published `key::holder_grant(sealed, c)`; the door
+declares the `urn:cap:learn:key:read:course:id:*` family), never cached, and reads its file
+narrowed to that course's file scope; a course reader, a learner, another course's key holder
+and a holder of the file scope alone are Denied (`tests/question.rs`). A malformed key file is
+refused by its line only, never its text.
+
+**What the builder refuses** (`tools/build_release.py`, one sentence each, pinned in
+`tools/test_build_release.py`), before anything is written:
+
+- Anything under `sealed/` read into a unit: a unit whose path holds or sits in `sealed/`, and
+  any include (at every depth), symlink, slide, partial or other file whose resolved path is
+  under it. A chapter unit reads its chapter, the files it includes, and everything in its
+  book's `src/` (mdBook copies every file there into the page).
+- Every directive the lift would refuse, in every Markdown file a unit reads (a deck's files,
+  a chapter and the files it includes, at every depth), naming the source file and line; an id
+  repeated in two files of one deck; then the same parse over the built `assembled.md` or
+  page.
+- **A key's text anywhere in a unit's source or built pages, prose included.** Each file a
+  unit reads is compared with the keys of every unit that uses it, the second unit cut from
+  one page included. The match collapses whitespace, unescapes HTML and folds case, for text,
+  numbers and each item of a list; it matches whole words, and skips a directive's attributes,
+  so a key `5` builds beside `minutes=5`. A choice's key is an option id, which its directive
+  names on purpose, and is never matched. A `taught = true` key is matched against its own
+  directive only.
+- Then, on its own, the **built release**: each unit's built pages (as the text a reader
+  meets: text, comments, `alt`, `title`, labels; not the scripts and style sheets the
+  renderers ship, nor Lectern's `slides/assets/` or mdBook's `fonts/` and `css/`), its
+  Markdown, JSON and TOML, and the copied course manifest, with the same match. A test turns
+  the source check off to show this one stands alone.
+- A directive that falls in two units of one page, a key for a question the unit does not
+  declare, and a `check=self` exercise with no key.
 
 **The card contract.** A renderer's card shows, in this order: the label (`Question: choose
 one`, `Question: write a short answer`, or `Exercise, about N minutes`), an exercise's
 prediction (`First, predict: …`) before the task, the prompt, and a choice's options as
-`a. …`. Never a key, never an expected answer. `Question::card()` gives the structure and its
-plain text, and `docs/card-vectors.json` pins the vectors (directive in, card out), which the
-lectern-slides plugin and the mdBook preprocessor items pin too:
+`a. …`. Never a key, never an expected answer. **A card's text is plain text, never HTML or
+Markdown: a renderer must escape it** (`<b>` in a prompt is shown as the characters `<b>`).
+`Question::card()` gives the structure and its plain text, and `docs/card-vectors.json` pins
+the vectors (directive in, card out, or the refusal), which the lectern-slides plugin and the
+mdBook preprocessor items pin too:
 
 | Directive | Card text |
 |---|---|
@@ -376,6 +419,15 @@ lectern-slides plugin and the mdBook preprocessor items pin too:
 | `kind=short` | `Question: write a short answer` / prompt |
 | `kind=exercise minutes=5`, with `predict:` | `Exercise, about 5 minutes` / `First, predict: …` / prompt |
 | `kind=exercise minutes=1` | `Exercise, about 1 minute` / prompt |
+| HTML characters in a prompt | the characters as written, for the renderer to escape |
+| an option continued on an indented line | the option's text joined with one space |
+| CRLF line endings, or a blank line between fields | the same card as with LF and no blank line |
+| text outside ASCII | the text as written |
+| a directive in a fenced example | no card |
+| a key field, a `@key`, a directive in a list item | the refusal sentence |
+
+The sample course declares a question in each kind of unit, with made-up keys under
+`sample/course/sealed/keys/`, and its two chapter units are ranges that do not overlap.
 
 ## Hosting teacher profiles
 
