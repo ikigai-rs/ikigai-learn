@@ -503,8 +503,8 @@ def check_sources(course_dir, manifest, order, books):
             # book.toml and deck.toml are never copied into a release; the built check reads
             # what they produce. Copied XHTML (.xhtml, .xht) is matched whole, whole with its
             # comments removed, and as read, including text split by markup. HTML is matched
-            # as read and by the values of its inline scripts and data- attributes, never its
-            # markup, so a short key does not match a tag's number. An SVG is matched as read
+            # as read and by the values of its inline scripts, data- attributes and event handlers,
+            # never its markup, so a short key does not match a tag's number. An SVG is matched as read
             # only: a short key would match a coordinate.
             if path.name in ("book.toml", "deck.toml"):
                 continue

@@ -483,17 +483,19 @@ def without_comments(text):
 
 
 SCRIPT = re.compile(r"<script\b[^>]*?(?<!/)>(.*?)</script\s*>", re.S | re.I)
-DATA_ATTRIBUTE = re.compile(
-    r"""\sdata-[^\s"'>/=]*\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", re.I)
+AUTHOR_ATTRIBUTE = re.compile(
+    r"""[\s"'/](?:data-|on)[^\s"'>/=]*\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", re.I)
 
 
 def author_values(text):
     """The values an author's HTML page holds outside its reader text: each inline script's
-    body and each data- attribute's value, one item each, never the markup around them, so a
-    short key does not match a tag's number (`colspan="5"`)."""
-    text = without_comments(text)
-    values = [m.group(1) for m in SCRIPT.finditer(text)]
-    rest = re.sub(r"<(script|style)\b[^>]*?(?<!/)>.*?</\1\s*>", " ", text, flags=re.S | re.I)
-    for tag in re.finditer(r"<[^>]*>", rest):
-        values += [a or b or c for a, b, c in DATA_ATTRIBUTE.findall(tag.group(0))]
+    body and each data- or event handler (`onclick`) attribute's value, one item each, never
+    the markup around them, so a short key does not match a tag's number (`colspan="5"`).
+    Read with the comments and without them: a script may stand in a comment, or hold one."""
+    values = []
+    for page in (text, without_comments(text)):
+        values += [m.group(1) for m in SCRIPT.finditer(page)]
+        rest = re.sub(r"<(script|style)\b[^>]*?(?<!/)>.*?</\1\s*>", " ", page, flags=re.S | re.I)
+        for tag in re.finditer(r"<[^>]*>", rest):
+            values += [a or b or c for a, b, c in AUTHOR_ATTRIBUTE.findall(tag.group(0))]
     return [v for v in values if v.strip()]

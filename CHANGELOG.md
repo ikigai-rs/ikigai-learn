@@ -6,7 +6,7 @@
   An `.xht` page is followed and checked as `.xhtml` is. XHTML is also matched with its
   comments removed, so a key split by a comment is refused. A CDATA section that holds a
   `<` no longer hides the text after it. HTML is matched by the values of its inline
-  scripts and `data-` attributes, never by its markup, so a short key still builds beside
+  scripts and its `data-` and event handler attributes, never by its markup, so a short key still builds beside
   `colspan="5"`. SVG is still matched as read only, since a short key would match a
   coordinate. The refusal sentences are unchanged.
 

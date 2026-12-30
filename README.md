@@ -505,7 +505,8 @@ refused by its line only, never its text.
   not decodes to U+FFFD). A binary file (a NUL byte in its first 8 KB: a picture, a font) is
   not text and is never matched; an SVG or HTML source is matched as a reader meets it, never
   its coordinates or markup. An HTML source (`.html`, `.htm`) is also matched by the values
-  of its inline scripts and `data-` attributes, each on its own, never by its markup: so a
+  of its inline scripts and of its `data-` and event handler (`onclick`) attributes, each on
+  its own, a script inside a comment too, never by its markup: so a
   key `5` builds beside `colspan="5"` and is refused in `<script>var n = 5;</script>` or
   `data-n="5"`. An XHTML source (`.xhtml`, `.xht`) is also matched whole, including scripts
   and attributes, and whole with its comments removed (`purple <!-- x -->heron`); an HTML or
