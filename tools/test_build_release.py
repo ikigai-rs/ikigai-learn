@@ -410,6 +410,17 @@ key_checks = [
      "time, true or false, or an empty text, list or table): write it as text or a number.")
     for bad in ("2026-12-29", "true", '""', "[]")
 ] + [
+    # Third round, 11: a slide that deck.toml names outside the deck's directory is read.
+    (both(write("units/shared/extra.md", "# Extra\n\nA made-up zebra answer.\n"),
+          lambda course: (course / "units/intro/deck.toml").write_text(
+              (course / "units/intro/deck.toml").read_text().replace(
+                  '"slides/02-plan.md"]', '"slides/02-plan.md", "../shared/extra.md"]')),
+          write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n'
+                '[question.zeb]\nanswer = "made-up zebra answer"\n')), None,
+     "build_release: The unit 'intro' has the key of question 'zeb' in its source "
+     "units/shared/extra.md, and a key's text never reaches a release: remove it there, or, "
+     "when the unit teaches that answer in its own words, set taught = true for the question "
+     "in sealed/keys/intro.toml."),
     # Third round, 2: `<!--` and `@key` on different lines, `@keys`, `@question` on the next
     # line with an answer field.
     (slide_text("\n<!--\n@key why-test made-up\n-->\n"), None,
@@ -684,6 +695,11 @@ assert directive.holds("Wait 42 days", 42) and directive.holds("pi is 2.5", 2.5)
 assert directive.holds("one, made-up two", ["absent", "made-up two"])
 assert not directive.holds("<!-- @question id=e kind=exercise minutes=5 check=self\nprompt: P\n-->", 5)
 assert directive.holds("<!-- @question id=e kind=exercise minutes=5\nprompt: Do it in 5\n-->", 5)
+# Third round, 11: the built check reads a page's comments, alt and title, never its scripts.
+assert directive.holds(directive.readable("<p>x</p><!-- made-up zebra -->"), "made-up zebra")
+assert directive.holds(directive.readable('<img src="a.png" alt="made-up zebra">'), "made-up zebra")
+assert directive.holds(directive.readable('<a href="#" title="made-up zebra">x</a>'), "made-up zebra")
+assert not directive.holds(directive.readable("<script>made-up zebra</script>"), "made-up zebra")
 # Third round, 8: emphasis outside fences, a key after `<!-- @question` inside a fence, a
 # curly apostrophe, a number however it is written.
 assert directive.holds("Meet at the zebra **crossing** at _noon_.", "zebra crossing at noon",
@@ -755,7 +771,7 @@ with tempfile.TemporaryDirectory() as tmp:
     course = Path(tmp) / "course"
     shutil.copytree(SAMPLE, course)
     insert_chapter("## Spacing it out\n",
-                   "~~~~markdown\n```\nnot a fence in the page\n~~~~\n\n"
+                   "~~~~markdown\nAn example:\n```\nnot a fence in the page\n~~~~\n\n"
                    "<!-- @question id=after-fence kind=exercise minutes=5\n"
                    "prompt: Spread three reviews over a week.\n-->\n\n")(course)
     write(INTRO_KEYS, '[question.why-test]\nanswer = "b"\n')(course)
