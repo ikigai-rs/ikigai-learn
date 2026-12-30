@@ -558,6 +558,24 @@ chapter_checks += [
 
 
 
+def unsupported_load(course):
+    src = course / "books/learning/src/practice"
+    (src / "x.js").write_text("export default 1")
+    (src / "folder").mkdir()
+    (src / "folder/index.html").write_text("A frame")
+
+
+chapter_checks += [
+    (both(unsupported_load, insert_chapter("## Spacing it out\n", markup + "\n\n")), None,
+     f"build_release: The unit 'retrieval' loads {url!r} in 'practice/retrieval.html', which "
+     "the builder cannot relocate: link directly to a file or use a separate script.")
+    for markup, url in (
+        ('<script type="module">import "./x.js"</script>', "./x.js"),
+        ('<iframe src="folder/"></iframe>', "folder/"),
+    )
+]
+
+
 def builder_is_url(value):
     spec = importlib.util.spec_from_file_location("build_release_url", HERE / "build_release.py")
     module = importlib.util.module_from_spec(spec)
@@ -741,6 +759,35 @@ def unhashed_book(course):
 assert refusal(unhashed_book) == (
     "build_release: The unit 'root' needs different bytes for the shared file 'toc.js': "
     "enable hash-files in book.toml or give the files distinct names.")
+
+
+# Dependencies in CSS, preload hints and inline SVG have distinct paths so one
+# recognized load cannot hide a missing one.
+with tempfile.TemporaryDirectory() as tmp:
+    course = Path(tmp) / "course"
+    script_book(course)
+    src = course / "books/learning/src/practice"
+    paints = ("fill", "stroke", "filter", "mask", "clip-path")
+    for name in (*paints, "effect", "preload", "large", "inline", "external"):
+        (src / f"{name}.svg").write_text("<svg></svg>")
+    (src / "sheet.css").write_text('p { background: image-set("external.svg" 2x) }')
+    attrs = " ".join(f'{name}="url({name}.svg#shape)"' for name in paints)
+    with (src / "retrieval.md").open("a") as page:
+        page.write('\n\n<link rel="stylesheet" href="sheet.css">\n'
+                   '<link rel="preload" as="image" imagesrcset="preload.svg 1x, large.svg 2x">\n'
+                   '<style>p {background: image-set("inline.svg" 2x)}</style>\n\n'
+                   f'<svg><path {attrs}/><filter><feImage href="effect.svg"/></filter></svg>\n\n'
+                   '<script type="module">import "./missing.js"</script>\n\n'
+                   '<iframe src="missing/"></iframe>\n')
+    builder.build(course, "v1", Path(tmp) / "out", False)
+    release = Path(tmp) / "out/v1"
+    html = (release / "unit/nested/page/practice/retrieval.html").read_text()
+    shared = release / "assets/scripts/nested/practice"
+    for name in (*paints, "effect", "preload", "large", "inline"):
+        assert f"../../../../assets/scripts/nested/practice/{name}.svg" in html, name
+        assert (shared / f"{name}.svg").is_file(), name
+    assert (shared / "external.svg").is_file()
+    assert 'import "./missing.js"' in html and 'src="missing/"' in html
 
 
 # Measure a chapter-only release using the same input on both sides of the change.

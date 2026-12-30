@@ -10,6 +10,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 import tinycss2
+from pygments.lexers import JavascriptLexer
+from pygments.token import Comment, String, Whitespace
 from tinycss2.serializer import serialize_string_value
 
 
@@ -26,20 +28,20 @@ def css(text, relocate):
     tokens = tinycss2.parse_component_value_list(text)
     changed = False
 
-    def visit(items, url_function=False):
+    def visit(items, url_strings=False):
         nonlocal changed
         importing = False
         for token in items:
             if token.type in ("whitespace", "comment"):
                 continue
-            if token.type == "url" or (token.type == "string" and (importing or url_function)):
+            if token.type == "url" or (token.type == "string" and (importing or url_strings)):
                 new = relocate(token.value)
                 if new != token.value:
                     quoted = '"' + serialize_string_value(new) + '"'
                     token.representation = f"url({quoted})" if token.type == "url" else quoted
                     changed = True
             elif token.type == "function":
-                visit(token.arguments, token.lower_name == "url")
+                visit(token.arguments, token.lower_name in ("url", "image-set", "-webkit-image-set"))
             elif hasattr(token, "content"):
                 visit(token.content)
             importing = token.type == "at-keyword" and token.lower_value == "import"
@@ -50,7 +52,20 @@ def css(text, relocate):
 
 # The tag matters: a code example, comment or arbitrary data attribute cannot publish a file.
 SOURCES = {"audio", "embed", "iframe", "img", "input", "script", "source", "track", "video"}
-LINKS = {"a", "area", "link", "image", "use", "script"}
+LINKS = {"a", "area", "link", "image", "feimage", "use", "script"}
+SVG_URLS = {"fill", "stroke", "filter", "mask", "clip-path"}
+
+
+def module_urls(data):
+    """Literal relative imports, ignoring comments and strings containing examples."""
+    previous = before = None
+    for kind, value in JavascriptLexer().get_tokens(data):
+        if kind in Comment or kind in Whitespace:
+            continue
+        if previous in ("import", "from") or (before, previous) == ("import", "("):
+            if kind in (String.Single, String.Double) and value.startswith(('"./', "'./", '"../', "'../")):
+                yield value[1:-1]
+        before, previous = previous, value
 
 
 def srcset(value, relocate):
@@ -69,9 +84,14 @@ class Page(HTMLParser):
         super().__init__()
         self.relocate = relocate
         self.edits = []
+        self.svg_depth = 0
+        self.module = False
         self.style = False
 
     def handle_data(self, data):
+        if self.module:
+            for url in module_urls(data):
+                self.relocate(url, module=True)
         if self.style:
             new = css(data, self.relocate)
             if data != new:
@@ -79,21 +99,32 @@ class Page(HTMLParser):
                 self.edits.append((start, start + len(data), new))
 
     def handle_endtag(self, tag):
+        if tag == "svg" and self.svg_depth:
+            self.svg_depth -= 1
+        if tag == "script":
+            self.module = False
         if tag == "style":
             self.style = False
 
     def handle_starttag(self, tag, attrs):
         self.style = tag == "style"
+        if tag == "svg":
+            self.svg_depth += 1
+        if tag == "script":
+            attributes = dict(attrs)
+            self.module = ("src" not in attributes and
+                           (attributes.get("type") or "").strip().lower() == "module")
         changes = {}
         for name, value in attrs:
             if not value:
                 continue
             if ((name == "src" and tag in SOURCES) or (name in ("href", "xlink:href") and tag in LINKS)
                     or (tag, name) in (("object", "data"), ("video", "poster"))):
-                new = self.relocate(value)
-            elif name == "srcset" and tag in ("img", "source"):
+                new = self.relocate(value, frame=tag == "iframe")
+            elif ((name == "srcset" and tag in ("img", "source"))
+                  or (tag, name) == ("link", "imagesrcset")):
                 new = srcset(value, self.relocate)
-            elif name == "style":
+            elif name == "style" or (self.svg_depth and name in SVG_URLS):
                 new = css(value, self.relocate)
             else:
                 continue
@@ -163,7 +194,7 @@ def publish(out, page, local, shared, named, src):
                 "enable hash-files in book.toml or give the files distinct names."
             )
 
-    def relocate(url):
+    def relocate(url, *, module=False, frame=False):
         url = url.strip()
         if not url or url.startswith(("#", "/", "?")):
             return url
@@ -172,7 +203,14 @@ def publish(out, page, local, shared, named, src):
         if parsed.scheme or not path or "\0" in path or Path(path).is_absolute():
             return url
         target = (document.parent / path).resolve()
-        if not target.is_relative_to(out) or not target.is_file():
+        if not target.is_relative_to(out):
+            return url
+        if (module and target.is_file()) or (frame and target.is_dir()):
+            raise AssetError(
+                f"loads {url!r} in {document.relative_to(out).as_posix()!r}, which "
+                "the builder cannot relocate: link directly to a file or use a separate script."
+            )
+        if not target.is_file():
             return url
         pending.append(target)
         base = local if target in documents else shared
