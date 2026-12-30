@@ -2,6 +2,16 @@
 
 ## 0.2.2 (unreleased)
 
+- Ledger #5509: a book table in `course.toml` may list `linked` addresses, the other
+  published places its chapters link to, such as sibling Books under one site. A relative
+  link that matches nothing in the book is resolved against the page's published address,
+  and leads there when a listed address covers it by whole path segments. It carries the
+  “Leaves this course.” description. Anything else is refused with a sentence naming the
+  unit, page, link and full address. The builder prints each such address once, sorted, at
+  the end of the build. `linked` without `published` is refused. A course without `linked`
+  builds the same release; its refusal for an unmatched link now names the full address
+  when the book has `published`.
+
 - Ledger #5507: the source check finds an answer key in more places in shared pages.
   An `.xht` page is followed and checked as `.xhtml` is. XHTML is also matched with its
   comments removed, so a key split by a comment is refused. A CDATA section that holds a

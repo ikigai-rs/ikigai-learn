@@ -249,7 +249,38 @@ All units with that path share the address. Use the directory, for example
 a query or a fragment. A trailing slash is optional unless the directory name looks
 like a file name, as in `https://user.github.io/my.book/`. The builder refuses a
 book table that no chapter unit uses and any
-field other than `published`.
+field other than `published` and `linked`.
+
+**Links to other published places.** Books published under one address often link to each
+other with relative links, such as `gonk/index.html` from the main Book of
+`https://ikigai-rs.github.io/ikigai-tutorial/`. List each such place in `linked`:
+
+```toml
+[book."books/learning"]
+published = "https://books.example/learning/"
+linked = [
+  "https://books.example/learning/gonk/",
+  "https://books.example/learning/toolbox/",
+]
+```
+
+Each address follows the rules for `published`, and `linked` without `published` is refused,
+because relative links are resolved against it. A link a reader follows (`<a>` or `<area>` in
+the chapter text) that matches no chapter, file or heading of the book is resolved against
+the page's published address, as a browser would. If the result lies under a listed address,
+compared by whole path segments after `..` and percent-encoding are settled, the link leads
+there with its query and fragment kept. `…/gonk/` does not cover `…/gonk-old/x.html`, and a
+path with an encoded slash or backslash is never covered. What is in the book wins: a chapter,
+file or heading that matches keeps leading where it did. Images, scripts, stylesheets and
+frames are not links a reader follows, and a load from another host is still refused.
+A link to a Book that is also a unit of this course still leads to that Book's published site.
+
+The builder cannot know that those pages exist and makes no network request. At the end of a
+build it prints each such address once, sorted, so the author can check them.
+
+Deferred: leading such a link to the course's own unit for that page, instead of the
+published site. Trigger: a course whose units cover a sibling Book that a learner should
+read inside the course rather than on its site.
 
 The builder reads Markdown links in the original `SUMMARY.md`, including titles with
 brackets, link titles and paths with spaces written as `my%20ch.md` or `<my ch.md>`.
@@ -265,7 +296,9 @@ heading, footnote or author-supplied ID stays local, as do `#top` and same-page
 text fragments such as `#:~:text=Lesson`. A file mdBook copies, including
 an HTML attachment, still ships with the release. A relative link inside the book
 that matches no chapter, file or local target stops the build and names the page
-and link. For a page on another site or Book, use its full HTTPS address.
+and link, and, when the book has `published`, the full address it would lead to. For a page
+published beside the book, such as another Book under the same address, list its place in
+`linked`. For a page on another site, use its full HTTPS address.
 Without `published`, the first link that needs it stops the build
 and the message names the unit and rendered link. A unit without such links needs
 no address.

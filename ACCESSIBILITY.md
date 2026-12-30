@@ -168,6 +168,17 @@ and this file will say what has not been tested.
   spaces in their paths. Its `test_chapter_titles` checks that the page title and
   sidebar preserve literal punctuation from code spans in the chapter name.
   `test_browser_fragments` checks that `#top` and text fragments stay local.
+  Links to places listed in a book's `linked` (ledger #5509) lead to the published page
+  and carry the same “Leaves this course.” description; `LinkedPlaces.test_linked_pages`
+  checks it on each. The refusal for an unlisted link reads: “The unit 'lesson' has the
+  link '../other/x.html#s' in 'building/checking.html', which matches nothing in the book
+  and would lead to 'https://books.example/v1/other/x.html': add the published address that
+  contains it to linked under [book."books/learning"] in course.toml, or change the link.”
+  It names the unit, page, link and full address, and the two fixes. The refusals for a bad
+  `linked` address, a file address, a `linked` that is not a list and `linked` without
+  `published` name the setting and the fix; `test_linked_settings` pins each. The builder's
+  closing terminal text lists the unchecked addresses one per line, indented, after one
+  sentence saying what they are; `test_printed_once_sorted` pins it.
 - **Shared chapter assets** (`tools/chapter_assets.py`) use relative URLs for the
   theme, fonts, images and sidebar scripts. The chapter retains its headings, alt text
   and fragment links. Scripts resolve named assets against `path_to_root`. The scripted

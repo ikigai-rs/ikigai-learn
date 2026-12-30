@@ -743,3 +743,35 @@ fn section<'a>(
         })))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Manifest;
+
+    /// The builder copies `course.toml` as `manifest.toml`, book tables included: a book's
+    /// `published` and `linked` addresses (ledger #5509) are the builder's, and the manifest
+    /// view reads past them.
+    #[test]
+    fn manifest_accepts_book_tables() {
+        let text = r#"
+format = "urn:iki:learn:manifest:v1"
+name = "test"
+
+[[module]]
+name = "reading"
+units = ["lesson"]
+
+[unit.lesson]
+kind = "mdbook-chapter"
+path = "books/learning"
+chapter = "lesson.md"
+
+[book."books/learning"]
+published = "https://books.example/v1/"
+linked = ["https://books.example/v1/gonk/", "https://books.example/v1/toolbox/"]
+"#;
+        let manifest: Manifest = toml::from_str(text).expect("a manifest with linked parses");
+        assert_eq!(manifest.name, "test");
+        assert_eq!(manifest.module[0].units, ["lesson"]);
+    }
+}

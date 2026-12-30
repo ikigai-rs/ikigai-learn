@@ -380,38 +380,96 @@ def chapter_page(source):
     return path.with_name("index.html") if path.stem.lower() == "readme" else path.with_suffix(".html")
 
 
-def published_address(unit, manifest, where):
+def book_table(manifest, where):
     books = manifest.get("book", {})
-    book = books.get(where, {}) if isinstance(books, dict) else None
+    return books.get(where, {}) if isinstance(books, dict) else None
+
+
+def published_address(unit, manifest, where):
+    book = book_table(manifest, where)
     if isinstance(book, dict):
         for field in book:
-            if field != "published":
+            if field not in ("published", "linked"):
                 raise Refusal(
                     f"The field {field!r} under [book.{json.dumps(where)}] in course.toml "
-                    "is unknown: use published or remove the field."
+                    "is unknown: use published or linked, or remove the field."
                 )
         if "published" not in book:
+            if "linked" in book:
+                raise Refusal(
+                    f"The unit {unit!r} lists linked addresses under [book.{json.dumps(where)}] "
+                    "in course.toml without published: set published to the HTTPS address of "
+                    "the book, since relative links are resolved against it, or remove linked."
+                )
             return None
     address = book.get("published") if isinstance(book, dict) else None
+    return site_address(unit, where, "published", address)
+
+
+def site_address(unit, where, field, address):
+    """Check one HTTPS directory address from a book table and end it with a slash."""
     if isinstance(address, str) and not re.search(r"[\\?#\s\x00-\x1f\x7f]", address):
         try:
             url = urlsplit(address)
             if (url.scheme == "https" and url.hostname and url.username is None
                     and url.port != 0):
                 if re.search(r"\.[a-zA-Z][a-zA-Z0-9]*$", unquote(url.path)):
+                    if field == "published":
+                        raise Refusal(
+                            f"The unit {unit!r} has a file address under [book.{json.dumps(where)}] "
+                            "in course.toml: set published to the HTTPS directory containing the "
+                            "book, without the file name, or add a slash at the end if it is a folder."
+                        )
                     raise Refusal(
-                        f"The unit {unit!r} has a file address under [book.{json.dumps(where)}] "
-                        "in course.toml: set published to the HTTPS directory containing the "
-                        "book, without the file name, or add a slash at the end if it is a folder."
+                        f"The unit {unit!r} has the file address {address!r} in linked under "
+                        f"[book.{json.dumps(where)}] in course.toml: list the HTTPS directory "
+                        "containing the pages, without the file name, or add a slash at the end "
+                        "if it is a folder."
                     )
                 return address.rstrip("/") + "/"
         except ValueError:
             pass  # Malformed host or port.
+    if field == "published":
+        raise Refusal(
+            f"The unit {unit!r} has an invalid published book address: "
+            f"set published under [book.{json.dumps(where)}] in course.toml to an HTTPS address "
+            "without credentials, a query or a fragment."
+        )
     raise Refusal(
-        f"The unit {unit!r} has an invalid published book address: "
-        f"set published under [book.{json.dumps(where)}] in course.toml to an HTTPS address "
-        "without credentials, a query or a fragment."
+        f"The unit {unit!r} has an invalid linked address {address!r}: set each address in "
+        f"linked under [book.{json.dumps(where)}] in course.toml to an HTTPS address without "
+        "credentials, a query or a fragment."
     )
+
+
+def linked_addresses(unit, manifest, where):
+    """The published places, beside the book, that its chapters may link to."""
+    book = book_table(manifest, where)
+    linked = book.get("linked", []) if isinstance(book, dict) else []
+    if not isinstance(linked, list):
+        raise Refusal(
+            f"The unit {unit!r} has linked under [book.{json.dumps(where)}] in course.toml "
+            "that is not a list: write linked = [\"https://…/\"] with one HTTPS address per place."
+        )
+    return [site_address(unit, where, "linked", address) for address in linked]
+
+
+def site_parts(address):
+    """Origin and whole path segments of an HTTPS address, with `..` and percent-encoding
+    settled the way a browser and then a static server settle them."""
+    url = urlsplit(address)
+    path = posixpath.normpath("/" + unquote(url.path.replace("\\", "/")))
+    origin = (url.scheme.lower(), (url.hostname or "").lower(), url.port or 443)
+    return origin, [part for part in path.split("/") if part]
+
+
+def covered(address, linked):
+    origin, parts = site_parts(address)
+    for place in linked:
+        place_origin, place_parts = site_parts(place)
+        if origin == place_origin and parts[:len(place_parts)] == place_parts:
+            return True
+    return False
 
 
 class FragmentTargets(HTMLParser):
@@ -428,8 +486,12 @@ class FragmentTargets(HTMLParser):
                 self.targets.add(value)
 
 
-def chapter_links(chapters, out, page, text, omitted, published, where):
-    """Resolve reader navigation in book coordinates, independent of the shared asset root."""
+def chapter_links(chapters, out, page, text, omitted, published, where, linked=(), leads=None):
+    """Resolve reader navigation in book coordinates, independent of the shared asset root.
+
+    A relative link that matches nothing in the book is resolved against the page's published
+    address, as a browser would; under a `linked` address it leads there and is added to
+    `leads`, the set the builder prints at the end of the build."""
     targets = FragmentTargets(text).targets | omitted
     # mdBook also publishes the first chapter at the book root.
     pages = {Path("index.html"): Path("index.html")}
@@ -438,6 +500,38 @@ def chapter_links(chapters, out, page, text, omitted, published, where):
         # In a book of one mdBook leaves other README links as README.html.
         pages[source] = pages[source.with_suffix(".html")] = pages[target] = target
 
+    def away(url, link, path):
+        """The full address a link outside the book leads to, and whether `linked` covers it."""
+        if not published:
+            return None, False
+        site = urlsplit(published)
+        base = unquote(site.path) + page.as_posix()
+        joined = posixpath.normpath(posixpath.join(posixpath.dirname(base), path.replace("\\", "/")))
+        joined = "/" + joined.lstrip("/")
+        last = path.replace("\\", "/").rsplit("/", 1)[-1]
+        if (path.endswith(("/", "\\")) or last in (".", "..")) and joined != "/":
+            joined += "/"
+        address = f"{site.scheme}://{site.netloc}{quote(joined)}"
+        # An encoded slash or backslash is one segment to a browser and maybe two to a server.
+        plain = not re.search(r"%(2f|5c)", link.path, re.I)
+        return address, plain and covered(address, linked)
+
+    def leave(url, link, path):
+        address, listed = away(url, link, path)
+        if not listed:
+            return None
+        if leads is not None:
+            leads.add(address)
+        return address + url.strip()[len(link.path):]
+
+    def unlisted(url, link, path):
+        address, _ = away(url, link, path)
+        return chapter_assets.AssetError(
+            f"has the link {url!r} in {page.as_posix()!r}, which matches nothing in the book and "
+            f"would lead to {address!r}: add the published address that contains it to linked "
+            f"under [book.{json.dumps(where)}] in course.toml, or change the link."
+        )
+
     def navigate(url):
         link = urlsplit(url.strip())
         path = unquote(link.path)
@@ -445,15 +539,25 @@ def chapter_links(chapters, out, page, text, omitted, published, where):
             return url
         relative = Path(posixpath.normpath(page.parent / path)) if path else page
         if ".." in relative.parts:
-            return url  # Outside this book. The asset walker still checks folder links.
+            # Outside this book. The asset walker still checks folder links.
+            return leave(url, link, path) or url
         folder = path.endswith("/") or path.rsplit("/", 1)[-1] in (".", "..")
+        in_book = (out / relative).is_dir()
         if folder:
             relative /= "index.html"
         elif relative != page and (out / relative).is_file():
             return url  # A shipped file still goes through asset relocation.
         target = pages.get(relative)
-        if target is None and (folder or (out / relative).is_dir()):
+        if target is None and in_book:
             return url  # Use the asset walker's folder guidance.
+        if target is None:
+            elsewhere = leave(url, link, path)
+            if elsewhere:
+                return elsewhere
+            if folder:
+                return url  # Use the asset walker's folder guidance.
+            if published:
+                raise unlisted(url, link, path)
         fragment = unquote(link.fragment)
         # Browsers handle top and text fragments without an element ID.
         browser_target = fragment.lower() == "top" or link.fragment.startswith(":~:text=")
@@ -759,7 +863,8 @@ def repair_page(text):
     return MENU_BAR.sub('<div id="mdbook-menu-bar" role="banner"', text, count=1)
 
 
-def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared, published):
+def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared, published,
+                  linked=(), leads=None):
     """Build one chapter unit into unit_out/page/ and write its sections. Return its relative
     page path, chapter source and the shared files this unit uses."""
     book_dir, config, src, chapters = book
@@ -850,7 +955,8 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
                 "as an asset: name a file mdBook copies or remove it from assets."
             )
     try:
-        navigate = chapter_links(chapters, out, page_rel, text, omitted, published, spec["path"])
+        navigate = chapter_links(chapters, out, page_rel, text, omitted, published, spec["path"],
+                                 linked, leads)
         used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
                                       spec.get("assets", []), work_src, navigate)
     except chapter_assets.AssetError as error:
