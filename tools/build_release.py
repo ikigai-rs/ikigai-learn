@@ -300,11 +300,13 @@ def check_not_sealed(unit, spec, files, course_dir):
 
 def read_text(path):
     """A file's text for the key match. A file that is not UTF-8 is still read: each byte
-    that is not decodes to U+FFFD, and the rest is matched."""
+    that is not decodes to U+FFFD, and the rest is matched. A binary file (a NUL byte in its
+    first 8 KB: a picture, a font) is not text, and is never matched."""
     try:
-        return path.read_bytes().decode("utf-8", errors="replace")
+        raw = path.read_bytes()
     except OSError:
         return None
+    return None if b"\0" in raw[:8192] else raw.decode("utf-8", errors="replace")
 
 
 def load_keys(unit, course_dir):
@@ -456,8 +458,14 @@ def check_sources(course_dir, manifest, order, books):
             if real in done or not path.is_file():
                 continue
             done.add(real)
+            # book.toml and deck.toml are never copied into a release; the built check reads
+            # what they produce. A page or picture in markup is matched as a reader meets it.
+            if path.name in ("book.toml", "deck.toml"):
+                continue
             text = read_text(path)
             if text is not None:
+                if path.suffix.lower() in PAGE_SUFFIXES:
+                    text = directive.readable(text)
                 texts.append((rel(path, course_dir), text))
         scan_sources(unit, keys, questions, texts)
         found[unit] = (keys, questions)
@@ -553,6 +561,7 @@ def check_release_text(root, manifest, order, keys_of):
     """Refuse a built release whose text files hold a key: each unit's built files and the
     course's copied manifest, against that unit's keys (a taught key aside, and a choice's
     option ids, which the built assembled deck or page declares)."""
+    from markdown_it import MarkdownIt  # installed with Lectern, whose Python runs this
     manifest_files = sorted((root / "course").rglob("*"))
     for unit in order:
         unit_out = root / "unit" / unit
@@ -581,6 +590,11 @@ def check_release_text(root, manifest, order, keys_of):
             if suffix in PAGE_SUFFIXES:
                 text = directive.readable(text)
             texts.append((path.relative_to(root).as_posix(), text))
+            if path == unit_out / "assembled.md":
+                # Lectern puts the slides' text in a <script type="text/template">, which
+                # readable() drops: match the deck as its slides show it, rendered.
+                texts.append((path.relative_to(root).as_posix() + " (as its slides show it)",
+                              directive.readable(MarkdownIt("commonmark").render(text))))
         scan(unit, {q: k for q, k in keys.items() if not k[1]}, questions, texts,
              where_built=True)
 

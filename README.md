@@ -401,8 +401,12 @@ refused by its line only, never its text.
   page.
 - **A key's text anywhere in a unit's source or built pages, prose included.** Each file a
   unit reads is compared with the keys of every unit that uses it, the second unit cut from
-  one page included. Every file is read, a file that is not UTF-8 too (each byte that is not
-  decodes to U+FFFD). The match collapses whitespace, unescapes HTML, reads curly quotes as
+  one page included. Every text file is read, a file that is not UTF-8 too (each byte that is
+  not decodes to U+FFFD). A binary file (a NUL byte in its first 8 KB: a picture, a font) is
+  not text and is never matched; an SVG or HTML source is matched as a reader meets it, never
+  its coordinates or markup; `book.toml` and `deck.toml` are not matched as sources, since
+  neither is copied into a release and the built check reads what they produce. So a key `5`
+  builds beside an ordinary picture, and a key `html` beside `[output.html]`. The match collapses whitespace, unescapes HTML, reads curly quotes as
   plain ones and folds case, for text, numbers and each item of a list; it matches whole
   words, and a number by its value (`3.50` and `3.5`, `1,500,000` and `1500000`, never `01`
   and `1`). In Markdown, outside fences only, it strips emphasis and inline code markers
@@ -418,7 +422,10 @@ refused by its line only, never its text.
   match it by chance: the unit's `unit.toml`, mdBook's `toc.html` and favicon, the `@from`
   comments in `assembled.md` (`slide=1`), and a chapter page outside its `<title>` and
   `<main>`. So a key `5` builds in a chapter and a key `1` in a deck. Every file an author
-  wrote or added is read whole. A test turns
+  wrote or added is read whole. A deck's slides are not text a page shows: Lectern puts them
+  in a `<script type="text/template">`, which the page reading skips, so its `assembled.md`
+  is also rendered as CommonMark and read as its slides show it, where a link, inline HTML or
+  a quoted line break inside a key (`zebra [crossing](…) at noon`) is joined again. A test turns
   the source check off to show this one stands alone.
 - A directive that falls in two units of one page, a key for a question the unit does not
   declare, and a `check=self` exercise with no key.

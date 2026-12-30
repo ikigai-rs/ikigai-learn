@@ -815,6 +815,96 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         os.path.samefile = real_samefile
 
+# Fourth round, 1 and 10: an ordinary book or deck builds beside a short key. A picture or a
+# font (a NUL byte in its first 8 KB) is never matched; an SVG source is matched as a reader
+# meets it, never its coordinates; book.toml and deck.toml are never matched as sources; a
+# chapter's page is read only in its title and <main>; toc.html and the favicon are not read.
+PNG = (b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + b" 0 5 10 24 42 AI html light " * 700)
+SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 5">'
+       '<path d="M 0 5 L 5 24 L 42 10"/></svg>\n')
+
+
+def write_bytes(rel_path, data):
+    def edit(course):
+        path = course / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return edit
+
+
+def deck_key(answer):
+    return both(write(INTRO_KEYS, f'[question.why-test]\nanswer = "b"\n[question.count]\n'
+                                  f'answer = {answer}\n'),
+                slide_text("\n<!-- @question id=count kind=short\nprompt: How many?\n-->\n",
+                           "units/intro/slides/02-plan.md"))
+
+
+def chapter_key(answer):
+    return both(write("sealed/keys/retrieval.toml",
+                      RETRIEVAL_KEYS + f"[question.ex]\nanswer = {answer}\n"),
+                insert_chapter("## Spacing it out\n",
+                               "<!-- @question id=ex kind=exercise minutes=3\n"
+                               "prompt: Spread three reviews over a week.\n-->\n\n"))
+
+
+def book_toml(extra):
+    def edit(course):
+        path = course / "books" / "learning" / "book.toml"
+        path.write_text(path.read_text() + extra)
+    return edit
+
+
+HTML_OUT = '\n[output.html]\ndefault-theme = "light"\n'
+for name, edit in [
+    ("deck, 5, png", both(deck_key(5), write_bytes("units/intro/img/photo.png", PNG))),
+    ("deck, AI, png", both(deck_key('"AI"'), write_bytes("units/intro/img/photo.png", PNG))),
+    ("deck, 5, svg", both(deck_key(5), write("units/intro/img/plot.svg", SVG))),
+    ("deck, 24, svg", both(deck_key(24), write("units/intro/img/plot.svg", SVG))),
+    ("chapter, 5, png", both(chapter_key(5),
+                             write_bytes("books/learning/src/practice/photo.png", PNG))),
+    ("chapter, 5, font", both(chapter_key(5),
+                              write_bytes("books/learning/src/fonts/a.woff2", b"wOF2\0" + PNG))),
+    ("chapter, 5, svg", both(chapter_key(5), write("books/learning/src/practice/plot.svg", SVG))),
+    ("chapter, 10, the sample's curve.svg", chapter_key(10)),
+    ("chapter, html, [output.html]", both(chapter_key('"html"'), book_toml(HTML_OUT))),
+    ("chapter, light, outside <main>", both(chapter_key('"light"'), book_toml(HTML_OUT))),
+    ("chapter, navy, the theme menu", chapter_key('"navy"')),
+    ("chapter, toc.html", chapter_key('"sidebar iframe"')),
+    ("chapter, favicon", chapter_key('"original image"')),
+]:
+    with tempfile.TemporaryDirectory() as tmp:
+        course = Path(tmp) / "course"
+        shutil.copytree(SAMPLE, course)
+        edit(course)
+        run = subprocess.run([sys.executable, str(HERE / "build_release.py"), str(course), "v1",
+                              str(Path(tmp) / "out")], capture_output=True, text=True)
+        assert run.returncode == 0, (name, run.stderr)
+
+# Fourth round, 2: a deck's key with markup or a quoted line break inside it is refused from
+# the built deck as its slides show it (Lectern hides the slides' text in a script).
+for name, text in [
+    ("inline link", "zebra [crossing](http://x.y/) at noon"),
+    ("reference link", "zebra [crossing][x] at noon\n\n[x]: http://x.y/"),
+    ("quote", "> zebra crossing\n> at noon"),
+]:
+    edit = both(deck_key('"zebra crossing at noon"'), slide_text(f"\n{text}\n"))
+    with tempfile.TemporaryDirectory() as tmp:
+        course = Path(tmp) / "course"
+        shutil.copytree(SAMPLE, course)
+        edit(course)
+        try:
+            builder.build(course, "v1", Path(tmp) / "out", False)
+        except builder.Refusal as e:
+            got = str(e)
+        else:
+            got = None
+        assert got == (
+            "The unit 'intro' has the key of question 'count' in its built page "
+            "unit/intro/assembled.md (as its slides show it), and a key's text never reaches a "
+            "release: remove it there, or, when the unit teaches that answer in its own words, "
+            "set taught = true for the question in sealed/keys/intro.toml."), (name, got)
+        assert not (Path(tmp) / "out").exists()
+
 # The contrast arithmetic, against values WCAG's own examples give.
 assert round(chapter.ratio(chapter.parse_color("#000"), chapter.parse_color("#fff")), 2) == 21.0
 assert round(chapter.ratio(chapter.parse_color("#767676"), chapter.parse_color("#fff")), 2) == 4.54
