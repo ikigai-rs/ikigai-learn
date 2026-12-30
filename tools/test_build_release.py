@@ -798,7 +798,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for u in ("retrieval", "spacing"):
         page = unit / u / "page" / "practice" / "retrieval.html"
         href = re.search(r'href="([^"]*ikigai-learn-theme-[^"]+)"', page.read_text())[1]
-        assert (page.parent / href).resolve() == sheets[0]
+        assert (page.parent / href).resolve() == sheets[0].resolve()
         sheet = sheets[0].read_text()
         for var, token in table["variables"].items():
             assert f"    {var}: {signal[token]};" in sheet, (u, var, token)
