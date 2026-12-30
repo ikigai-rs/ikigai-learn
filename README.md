@@ -244,14 +244,29 @@ the published book's pages, including any site prefix.
 published = "https://books.example/learning/"
 ```
 
-All units with that path share the address. A trailing slash is optional. Leave out
-credentials, queries and fragments. The builder reads the original `SUMMARY.md` to
-recognize relative links to other chapters, including `README.md` as `index.html`.
-After cutting the range it also checks links to this chapter's omitted headings.
+All units with that path share the address. Use the directory, for example
+`https://books.example/learning/`, without a file name such as `index.html`, credentials,
+a query or a fragment. A trailing slash is optional unless the directory name looks
+like a file name, as in `https://user.github.io/my.book/`. The builder refuses a
+book table that no chapter unit uses and any
+field other than `published`.
+
+The builder reads Markdown links in the original `SUMMARY.md`, including titles with
+brackets, link titles and paths with spaces written as `my%20ch.md` or `<my ch.md>`.
+Only the first link in each list item counts. Commented entries do not count.
+A link to `d/` leads to `d/index.html` when
+`d/README.md` is a chapter. At the book root, `index.html` also works when the
+first chapter has another name.
+
+After cutting the range the builder checks links to this chapter's omitted headings.
 For example, in the spacing range above, `#retrieval-practice` leads to
 `https://books.example/learning/practice/retrieval.html#retrieval-practice`. A retained
-heading stays local. A file mdBook copies, including an HTML attachment, still ships
-with the release. Without `published`, the first link that needs it stops the build
+heading, footnote or author-supplied ID stays local, as do `#top` and same-page
+text fragments such as `#:~:text=Lesson`. A file mdBook copies, including
+an HTML attachment, still ships with the release. A relative link inside the book
+that matches no chapter, file or local target stops the build and names the page
+and link. For a page on another site or Book, use its full HTTPS address.
+Without `published`, the first link that needs it stops the build
 and the message names the unit and rendered link. A unit without such links needs
 no address.
 
@@ -305,10 +320,9 @@ dynamic imports, ignores bare names such as `import("node:fs")` and leaves compu
 paths to the author. List their targets in `assets`. A template literal without
 substitutions counts as a literal path. The builder follows references in shared XHTML
 and checks it for remote loads and answer text.
-It refuses links to local folders: point them and directory frames at a file such as
-`folder/index.html`. For a page on another site or Book, use its full `https://` address.
-Missing local references that do not identify
-a chapter or an omitted heading remain unchanged.
+The builder refuses links to folders without a chapter index. Link directly to a
+file such as `folder/index.html`. Frames also need a file. For a page on another
+site or Book, use its full `https://` address.
 
 **Six-range measurement.** The `six_ranges` fixture in `tools/test_build_release.py` uses
 the sample book with six headings, one shared curve image, a 1 MiB stand-in for a

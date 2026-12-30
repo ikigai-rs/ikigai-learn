@@ -33,6 +33,7 @@ import os
 import posixpath
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tomllib
@@ -345,10 +346,32 @@ def stylesheets(page_path, text):
 # --- the book and the chapter -----------------------------------------------------------
 
 def summary_chapters(summary):
-    """Keep the original book's chapter paths before reducing its sidebar to one entry."""
+    """Read links without building unrelated chapters or following their includes.
+    The unit's own mdBook sidebar only lists that unit. Use the CommonMark parser
+    already installed with Lectern so comments, titles and escapes have Markdown semantics.
+    """
+    from markdown_it import MarkdownIt
+    from markdown_it.tree import SyntaxTreeNode
+
     chapters = {}
-    for title, target in re.findall(r"\[([^\]]*)\]\(\s*<?([^)>\s]+)>?\s*\)", summary):
-        chapters.setdefault(target.split("#")[0].removeprefix("./"), title)
+    seen_items = set()
+    tree = SyntaxTreeNode(MarkdownIt("commonmark").parse(summary))
+    for node in tree.walk():
+        if node.type != "link" or node.parent.parent.type != "paragraph":
+            continue
+        # mdBook takes only the first link in each list item, including nested items.
+        container = node.parent.parent.parent
+        if container.type == "list_item":
+            if container in seen_items:
+                continue
+            seen_items.add(container)
+        link = urlsplit(node.attrs["href"])
+        source = Path(unquote(link.path))
+        if (link.scheme or link.netloc or source.is_absolute() or ".." in source.parts
+                or not source.name or "\0" in str(source)):
+            continue
+        title = "".join(n.content for n in node.walk() if n.type in ("text", "code_inline"))
+        chapters.setdefault(source.as_posix(), title)
     return chapters
 
 
@@ -360,14 +383,27 @@ def chapter_page(source):
 def published_address(unit, manifest, where):
     books = manifest.get("book", {})
     book = books.get(where, {}) if isinstance(books, dict) else None
-    if isinstance(book, dict) and "published" not in book:
-        return None
+    if isinstance(book, dict):
+        for field in book:
+            if field != "published":
+                raise Refusal(
+                    f"The field {field!r} under [book.{json.dumps(where)}] in course.toml "
+                    "is unknown: use published or remove the field."
+                )
+        if "published" not in book:
+            return None
     address = book.get("published") if isinstance(book, dict) else None
     if isinstance(address, str) and not re.search(r"[\\?#\s\x00-\x1f\x7f]", address):
         try:
             url = urlsplit(address)
             if (url.scheme == "https" and url.hostname and url.username is None
                     and url.port != 0):
+                if re.search(r"\.[a-zA-Z][a-zA-Z0-9]*$", unquote(url.path)):
+                    raise Refusal(
+                        f"The unit {unit!r} has a file address under [book.{json.dumps(where)}] "
+                        "in course.toml: set published to the HTTPS directory containing the "
+                        "book, without the file name, or add a slash at the end if it is a folder."
+                    )
                 return address.rstrip("/") + "/"
         except ValueError:
             pass  # Malformed host or port.
@@ -378,14 +414,29 @@ def published_address(unit, manifest, where):
     )
 
 
-def chapter_links(chapters, out, page, omitted, published, where):
+class FragmentTargets(HTMLParser):
+    """Include author IDs, named anchors and footnotes on the finished page."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.targets = set()
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name == "id" or (tag == "a" and name == "name"):
+                self.targets.add(value)
+
+
+def chapter_links(chapters, out, page, text, omitted, published, where):
     """Resolve reader navigation in book coordinates, independent of the shared asset root."""
-    pages = {}
-    for source in chapters:
-        if source.endswith(".md") and not Path(source).is_absolute() and ".." not in Path(source).parts:
-            target = chapter_page(source)
-            # In a book of one mdBook leaves other README links as README.html.
-            pages[Path(source)] = pages[Path(source).with_suffix(".html")] = pages[target] = target
+    targets = FragmentTargets(text).targets | omitted
+    # mdBook also publishes the first chapter at the book root.
+    pages = {Path("index.html"): Path("index.html")}
+    for source in map(Path, chapters):
+        target = chapter_page(source)
+        # In a book of one mdBook leaves other README links as README.html.
+        pages[source] = pages[source.with_suffix(".html")] = pages[target] = target
 
     def navigate(url):
         link = urlsplit(url.strip())
@@ -393,13 +444,30 @@ def chapter_links(chapters, out, page, omitted, published, where):
         if link.scheme or link.netloc or path.startswith("/"):
             return url
         relative = Path(posixpath.normpath(page.parent / path)) if path else page
-        target = pages.get(relative)
-        if target is None or (relative != page and (out / relative).is_file()):
+        if ".." in relative.parts:
+            return url  # Outside this book. The asset walker still checks folder links.
+        folder = path.endswith("/") or path.rsplit("/", 1)[-1] in (".", "..")
+        if folder:
+            relative /= "index.html"
+        elif relative != page and (out / relative).is_file():
             return url  # A shipped file still goes through asset relocation.
+        target = pages.get(relative)
+        if target is None and (folder or (out / relative).is_dir()):
+            return url  # Use the asset walker's folder guidance.
+        fragment = unquote(link.fragment)
+        # Browsers handle top and text fragments without an element ID.
+        browser_target = fragment.lower() == "top" or link.fragment.startswith(":~:text=")
+        if target is None or (target == page and fragment and fragment not in targets
+                              and not browser_target):
+            raise chapter_assets.AssetError(
+                f"has an unresolved link {url!r} in {page.as_posix()!r}: "
+                "link to a chapter, a file in the book or a heading on this page; "
+                "for a page on another site or Book, use its full https:// address."
+            )
         suffix = url.strip()[len(link.path):]
-        if target == page and unquote(link.fragment) not in omitted:
+        if target == page and fragment not in omitted:
             # A self-link to README.md can render as README.html even on index.html.
-            return url if relative == page else quote(page.name) + suffix
+            return url if relative == page and not folder else quote(page.name) + suffix
         if not published:
             raise chapter_assets.AssetError(
                 f"links to {url!r} outside this unit: set published to the HTTPS address of the book "
@@ -708,9 +776,10 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(course_dir / rel, tree / rel)
     work_src = work / config.get("book", {}).get("src", "src")
-    title = chapters[chapter]
+    # Keep plain text from code spans literal when mdBook parses the new summary.
+    title = chapters[chapter].translate(str.maketrans({c: "\\" + c for c in string.punctuation}))
     # A book of one: SUMMARY.md names only the chapter, as a prefix chapter (unnumbered).
-    (work_src / "SUMMARY.md").write_text(f"# Summary\n\n[{title}]({chapter})\n", "utf-8")
+    (work_src / "SUMMARY.md").write_text(f"# Summary\n\n[{title}]({quote(chapter)})\n", "utf-8")
     (work / THEME_FILE).write_text(theme_css(theme), "utf-8")
     (work / SCRIPT_FILE).write_text(SCRIPT, "utf-8")
     html_out = config.get("output", {}).get("html", {})
@@ -781,7 +850,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
                 "as an asset: name a file mdBook copies or remove it from assets."
             )
     try:
-        navigate = chapter_links(chapters, out, page_rel, omitted, published, spec["path"])
+        navigate = chapter_links(chapters, out, page_rel, text, omitted, published, spec["path"])
         used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
                                       spec.get("assets", []), work_src, navigate)
     except chapter_assets.AssetError as error:

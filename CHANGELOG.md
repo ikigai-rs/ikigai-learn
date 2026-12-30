@@ -2,14 +2,21 @@
 
 ## 0.2.2 (unreleased)
 
+- Chapter links now recognize spaces in paths, brackets in titles, Markdown link
+  titles, chapter folders and the book's root page. Page titles and sidebar links
+  preserve punctuation in inline code. Same-page `#top` and text fragments stay local.
+  The builder ignores commented chapters and extra links in a summary list item.
+  It names the page and unresolved link and refuses file addresses,
+  unused book tables and unknown book fields.
+
 - Chapter templates may declare `path_to_root` with `const`, `let`, or `var` and either
   quote style. The builder rewrites all such declarations and refuses a missing one.
   It follows literal relative imports in shared scripts and references in XHTML.
   Computed imports can name their targets in `assets`. Calls to methods named `import`
   and bare names in dynamic imports no longer cause missing-file refusals.
   Shared XHTML is checked for remote loads and answer text, including its complete source.
-  Folder links, import maps, and XML stylesheet instructions are refused with guidance,
-  including full HTTPS addresses for pages on another site or Book.
+  The builder refuses links to folders without a chapter index, import maps and XML
+  stylesheet instructions. It suggests full HTTPS addresses for pages on another site or Book.
 
 - Chapter links to other chapters or headings outside the unit's range now use the
   book's `published` HTTPS address in `course.toml`. Without it, the build names the
