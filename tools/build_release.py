@@ -702,10 +702,12 @@ def build(course_dir, release, out_dir, pdf):
     raw, manifest, order = load_manifest(course_dir)
     theme = manifest.get("theme", DEFAULT_THEME)
     books = {}
+    published = {}
     for unit in order:
         spec = manifest["unit"][unit]
         where = spec["path"]
         if spec["kind"] == "mdbook-chapter":
+            published[unit] = chapter.published_address(unit, manifest, where)
             books[unit] = chapter.check_book(unit, spec, course_dir, where, read_toml)
         else:
             check_deck(unit, course_dir / where, where, theme)
@@ -737,7 +739,7 @@ def build(course_dir, release, out_dir, pdf):
                 book_assets = shared.setdefault(books[unit][0].resolve(), assets / unit)
                 page, source, used[unit] = chapter.build_chapter(
                     unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit],
-                    book_assets, manifest.get("book", {}).get(spec["path"], {}).get("published"))
+                    book_assets, published[unit])
                 (unit_out / "unit.toml").write_text(
                     chapter.unit_toml(spec, theme, page, source), "utf-8")
                 check_self_contained(unit, unit_out, used[unit])

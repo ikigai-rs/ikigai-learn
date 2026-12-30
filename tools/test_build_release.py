@@ -839,6 +839,25 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Omitted" not in html
 
 
+# The first unresolved navigation in the retained text wins, in reading order.
+for first, second in (("../README.html#about", "#what-to-try-next"),
+                      ("#what-to-try-next", "../README.html#about")):
+    got = refusal(insert_chapter("## Spacing it out\n",
+                                f"[Here](#retrieval-practice) [First]({first}) [Next]({second})\n\n"))
+    assert got == (
+        f"build_release: The unit 'retrieval' links to {first!r} outside this unit: "
+        'set published to the HTTPS address of the book under [book."books/learning"] in course.toml '
+        "or change the link."), got
+
+for value in ('"http://books.example/"', '"https:///"', '"https://[bad"', '"https://a:b@host/"',
+              '"https://books.example/?x"', '"javascript:alert(1)"', '42'):
+    got = refusal(edit_manifest('[unit.intro]', f'[book."books/learning"]\npublished = {value}\n[unit.intro]'))
+    assert got == (
+        "build_release: The unit 'retrieval' has an invalid published book address: "
+        'set published under [book."books/learning"] in course.toml to an HTTPS address '
+        "without credentials, a query or a fragment."), got
+
+
 # With hashing disabled the two chapters generate different sidebars called toc.js.
 def unhashed_book(course):
     shutil.rmtree(course)

@@ -357,7 +357,28 @@ def chapter_page(source):
     return path.with_name("index.html") if path.stem.lower() == "readme" else path.with_suffix(".html")
 
 
-def chapter_links(chapters, page, omitted, published):
+def published_address(unit, manifest, where):
+    books = manifest.get("book", {})
+    book = books.get(where, {}) if isinstance(books, dict) else None
+    if isinstance(book, dict) and "published" not in book:
+        return None
+    address = book.get("published") if isinstance(book, dict) else None
+    if isinstance(address, str) and not re.search(r"[\\?#\s\x00-\x1f\x7f]", address):
+        try:
+            url = urlsplit(address)
+            if (url.scheme == "https" and url.hostname and url.username is None
+                    and url.port != 0):
+                return address.rstrip("/") + "/"
+        except ValueError:
+            pass  # Malformed host or port.
+    raise Refusal(
+        f"The unit {unit!r} has an invalid published book address: "
+        f"set published under [book.{json.dumps(where)}] in course.toml to an HTTPS address "
+        "without credentials, a query or a fragment."
+    )
+
+
+def chapter_links(chapters, page, omitted, published, where):
     """Resolve reader navigation in book coordinates, independent of the shared asset root."""
     pages = {}
     for source in chapters:
@@ -375,9 +396,14 @@ def chapter_links(chapters, page, omitted, published):
         target = pages.get(relative) if path else page
         if target == page and unquote(link.fragment) not in omitted:
             return url
-        if target is None or not published:
+        if target is None:
             return url
-        return published.rstrip("/") + "/" + quote(target.as_posix()) + url.strip()[len(link.path):]
+        if not published:
+            raise chapter_assets.AssetError(
+                f"links to {url!r} outside this unit: set published to the HTTPS address of the book "
+                f"under [book.{json.dumps(where)}] in course.toml or change the link."
+            )
+        return published + quote(target.as_posix()) + url.strip()[len(link.path):]
 
     return navigate
 
@@ -755,7 +781,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
     try:
         used = chapter_assets.publish(out.resolve(), page.resolve(), unit_out / "page", shared,
                                       spec.get("assets", []), work_src,
-                                      chapter_links(chapters, page_rel, omitted, published))
+                                      chapter_links(chapters, page_rel, omitted, published, spec["path"]))
     except chapter_assets.AssetError as error:
         raise Refusal(f"The unit {unit!r} {error}") from error
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()
