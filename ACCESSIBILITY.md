@@ -154,6 +154,9 @@ and this file will say what has not been tested.
   replayed, then one line per manual block with its place and its reason, indented two spaces
   (`test_a_manual_block_with_a_reason_is_reported_and_not_run`,
   `test_a_transcript_that_matches_is_replayed_and_counted`). None of it goes into the release.
+  Course text and ikigai's output in any of these lines are printed with every control
+  character written as its `\x` code, so a block cannot send a terminal an escape sequence
+  (`test_control_characters_are_never_printed`).
 - **`tools/install_ikigai.sh`** (run by `tools/install_lectern.sh` unless `IKIGAI` is set): two
   sentences, prefixed `install_ikigai:`, in the shape of `install_mdbook.sh`'s: a platform the
   release does not have, and a digest mismatch. Neither is pinned by a test.

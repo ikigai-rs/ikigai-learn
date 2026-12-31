@@ -65,6 +65,12 @@ SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 HTML_HEADING = re.compile(r"<h[1-6][\s>]", re.I)
 
 
+def plain(text):
+    """Course text or ikigai's output, safe to print: every control character (an escape
+    sequence's ESC, a carriage return) written as its \\x code instead."""
+    return "".join(f"\\x{ord(c):02x}" if ord(c) < 32 or 127 <= ord(c) < 160 else c for c in text)
+
+
 class Block:
     """One runnable block: a transcript or a cell, where it is, and what it declares."""
 
@@ -72,7 +78,7 @@ class Block:
         self.__dict__.update(fields)
 
     def where(self):
-        return f"the unit {self.unit!r}, {self.place} ({self.source} line {self.line})"
+        return plain(f"the unit {self.unit!r}, {self.place} ({self.source} line {self.line})")
 
 
 # --- finding the blocks ---------------------------------------------------------------------
@@ -115,7 +121,7 @@ def check_page(unit, numbered, source):
         if "transcripts:" in text and text.lstrip().startswith("<!--"):
             head = text.split("transcripts:", 1)[1].split("-->", 1)[0].strip()
             raise Refusal(
-                f"The unit {unit!r} declares <!-- transcripts: {head} --> in {source} line {n}, "
+                f"The unit {unit!r} declares <!-- transcripts: {plain(head)} --> in {source} line {n}, "
                 "a page declaration this builder does not replay: remove it, and declare each "
                 f"block that needs it manual with {MANUAL_HINT}."
             )
@@ -176,7 +182,7 @@ def strip_indent(text, width):
 def check_declaration(block):
     if block.decl == "invalid":
         raise Refusal(
-            f"The {block.kind} at {block.where()} declares transcript: {block.reason}, which a "
+            f"The {block.kind} at {block.where()} declares transcript: {plain(block.reason)}, which a "
             "replay of the ikigai REPL does not know: declare it continues, or manual with a "
             "reason, or remove the declaration."
         )
@@ -677,10 +683,10 @@ def check_cells(session, done):
     for (block, line, command), answer in zip(session.commands, done.answers):
         errors = [l for l in answer.splitlines() if l.startswith("error:")]
         if errors:
-            said = errors[0][len("error:"):].strip()
+            said = plain(errors[0][len("error:"):].strip())
             raise Refusal(
                 f"The cell at the unit {block.unit!r}, {block.place} ({block.source} line "
-                f"{line}) runs `{command}`, which ikigai {IKIGAI_VERSION} refused ({said}): fix "
+                f"{line}) runs `{plain(command)}`, which ikigai {IKIGAI_VERSION} refused ({said}): fix "
                 f"the line, or declare the cell manual with {MANUAL_HINT}."
             )
     if done.status not in (0, None):
@@ -704,8 +710,8 @@ def check_transcript(session, done):
         # The replay printed more than the block shows: name the block's last line.
         block = session.blocks[-1]
         line = max(n for n, _ in block.commands + block.expected)
-    want_text = f"`{want.strip()}`" if want is not None else "nothing more"
-    got_text = f"`{got.strip()}`" if got is not None else "nothing more"
+    want_text = f"`{plain(want.strip())}`" if want is not None else "nothing more"
+    got_text = f"`{plain(got.strip())}`" if got is not None else "nothing more"
     raise Refusal(
         f"The transcript at the unit {block.unit!r}, {block.place} ({block.source} line {line}) "
         f"says {want_text} where ikigai {IKIGAI_VERSION} printed {got_text}: make the block "
@@ -726,5 +732,5 @@ def report(count, manual):
         lines.append(f"build_release: {len(manual)} runnable code block"
                      f"{' is' if len(manual) == 1 else 's are'} manual, not replayed:")
         for block in manual:
-            lines.append(f"  {block.where()}: {block.reason}")
+            lines.append(f"  {block.where()}: {plain(block.reason)}")
     return lines

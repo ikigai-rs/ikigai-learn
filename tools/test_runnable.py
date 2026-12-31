@@ -321,6 +321,9 @@ class Compare(unittest.TestCase):
         self.assertIsNone(diff(self.pairs("…"), self.pairs("x", "y")))
         self.assertEqual(diff(self.pairs("…", "z"), self.pairs("y")), (1, "z", "y"))
 
+    def test_control_characters_are_never_printed(self):
+        self.assertEqual(runnable.plain("a\x1b[31mred\rb\u009b"), "a\\x1b[31mred\\x0db\\x9b")
+
     def test_declared_stops_at_an_earlier_fence(self):
         self.assertEqual(runnable.declared(["<!-- transcript: manual — x -->", "```bash",
                                             "cargo run", "```", ""]), ("undeclared", None))
