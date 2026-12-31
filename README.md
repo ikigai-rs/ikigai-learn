@@ -476,7 +476,7 @@ release on a difference. Two forms are runnable, both already in use; there is n
   ikigai-rs/ikigai-tutorial): the `ikigai> ` lines are typed into one `ikigai --quiet` REPL on
   its stdin, a line at a time at a reader's pace (never as `-c` arguments), in a scratch home
   of its own, and the screen (stdout and stderr in the order written) is compared with the
-  block's other lines. Verdict lines (`[computed]`, `[cached]`, ...), durations, a trace
+  block's other lines. Verdict lines (any line in square brackets, as in the Book), durations, a trace
   node's verdict and a file thread's generation are normalized on both sides, a cache
   readout's tied rows are sorted, and a line that is `…` alone matches any run of lines.
 - **A cell**: an ```` ```ikigai ```` fence, which a deck renders as `<ikigai-cell>`. It holds
@@ -525,8 +525,11 @@ runnable block (or only manual ones) needs no binary.
 **Nothing of the person's own.** Each session runs in a fresh scratch directory outside the
 course, which is its working directory, `HOME`, every XDG directory, its `TMPDIR` and (named
 with `--config-home`) its config home. Its environment is built from nothing: no inherited
-variable reaches `ikigai`. `--no-config-mounts` declines any topology, so no running service
-is dialed. Nothing of the course is copied in, so its `sealed/` keys are not in the replay's
+variable reaches `ikigai`. `--no-config-mounts` declines any topology. Before a
+course's first line the session is sealed (`cap seal`) to the jailed files, Lisp and the
+kernel's own readouts, so no line reaches the network (a service on this machine included), a
+Mac's Keychain, mail, a calendar or git; a block that needs one, or that shows
+`capability: root`, is `manual`. Nothing of the course is copied in, so its `sealed/` keys are not in the replay's
 file root (`urn:file:` is jailed there and refuses `..` and absolute paths). The replay is not
 an operating-system sandbox: `ikigai` runs as the person building, and this builder does not
 take away what that account could read through a module that opens the file system outside

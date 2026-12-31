@@ -148,8 +148,10 @@ and this file will say what has not been tested.
   - a runnable block in an included file (`test_a_runnable_block_in_an_included_file_is_refused`);
   - no ikigai (`test_a_missing_binary_is_refused_only_when_a_block_needs_it`) and an ikigai
     that is not 0.8.2, or not runnable (`test_another_version_is_refused`).
-  Two are not pinned by a test: a `continues` block after a `manual` one, and a chapter whose
-  Markdown headings do not match the headings mdBook built.
+  - a line typed after the session had ended (`test_a_line_after_the_session_ended_is_refused`).
+  Three are not pinned by a test: a `continues` block after a `manual` one, a chapter whose
+  Markdown headings do not match the headings mdBook built, and an ikigai that did not narrow
+  what a replay may reach.
   On success the builder prints, on standard output, one line with the number of blocks
   replayed, then one line per manual block with its place and its reason, indented two spaces
   (`test_a_manual_block_with_a_reason_is_reported_and_not_run`,

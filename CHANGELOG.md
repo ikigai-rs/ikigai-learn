@@ -14,7 +14,7 @@
   line, and the first line that differs with both sides. Every session has a 60-second limit.
   The build prints the number of blocks replayed and each manual block with its reason, and
   writes none of it into the release. The replay runs with a scratch home, an environment
-  built from nothing and `--no-config-mounts`. The Book's page declarations and the console
+  built from nothing, `--no-config-mounts` and a sealed capability with no network, secrets or git; a block that shows `capability: root` is `manual`. The Book's page declarations and the console
   runner's block kinds are refused, as is a runnable block in an included file. A `rust` fence
   is not checked. New `tools/install_ikigai.sh` fetches ikigai-cli 0.8.2 from its
   GitHub release for x86_64 Linux, ARM Linux and Apple silicon against a SHA-256 written in

@@ -27,8 +27,10 @@ console runner's other `transcripts:` page declarations), and the console runner
 The replay reads nothing of the person's own: `HOME`, every XDG directory and the working
 directory are a fresh scratch directory outside the course, the environment is built from
 nothing (no inherited variable reaches `ikigai`), the config home is named explicitly, and
-`--no-config-mounts` declines any topology, so no running service is dialed. Nothing of the
-course is copied into the scratch home, so its sealed keys are never in the file root.
+`--no-config-mounts` declines any topology. Before the first line the session is sealed to
+SEAL's scopes, so no line reaches the network (a service on this machine included), a Mac's
+Keychain, mail, a calendar or git. Nothing of the course is copied into the scratch home, so its
+sealed keys are never in the file root.
 
 A `rust` fence (or any other) is not checked here.
 """
@@ -57,11 +59,16 @@ MINUTE_MARGIN = 10
 # Where tools/install_lectern.sh puts ikigai: beside this Python.
 BIN_DIR = Path(sys.executable).parent
 
+# What a session may do: the jailed file root, Lisp and the kernel's own readouts. It is typed
+# before a course's first line and cannot be widened after (`cap seal` is one-way), so no line
+# reaches the network (a gonk or an Ollama on this machine), a Mac's Keychain (which a scratch
+# HOME does not move), mail, a calendar or git.
+SEAL = ("cap seal urn:cap:fs:read: urn:cap:fs:write: urn:cap:fs:delete: urn:cap:lisp "
+        "urn:cap:kernel:cut urn:cap:kernel:inspect urn:cap:time:read urn:cap:host:write:names")
+
 MANUAL_HINT = "<!-- transcript: manual — why -->"
 FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})\s*([^`\s]*)")
 FROM = re.compile(r"^<!-- @from (\S+) slide=(\d+) -->\s*$")
-ATX = re.compile(r"^ {0,3}#{1,6}(\s|$)")
-SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 HTML_HEADING = re.compile(r"<h[1-6][\s>]", re.I)
 
 
@@ -102,7 +109,7 @@ def declared(above):
     stops at the end of an earlier fence (book_transcripts' `declared`)."""
     for at in range(len(above) - 1, -1, -1):
         line = above[at]
-        if line.lstrip().startswith(("```", "~~~")):
+        if line.lstrip("> \t").startswith(("```", "~~~")):
             break
         if "transcript:" not in line:
             continue
@@ -136,20 +143,14 @@ def scan(unit, numbered, source, place_of, check=True):
     if check:
         check_page(unit, numbered, source)
     found = []
-    i = 0
-    while i < len(numbered):
-        opening = FENCE.match(texts[i])
-        if not opening:
-            i += 1
+    for token in markdown("\n".join(texts)):
+        if token.type != "fence":
             continue
-        indent, marks, info = opening.groups()
-        end = i + 1
-        while end < len(numbered):
-            close = texts[end].strip()
-            if close.startswith(marks[0] * len(marks)) and not close.strip(marks[0]):
-                break
-            end += 1
-        body = [(numbered[k][0], strip_indent(texts[k], len(indent))) for k in range(i + 1, end)]
+        i = token.map[0]
+        info = re.split(r"[\s,]", token.info.strip(), maxsplit=1)[0].lower()
+        # The fence's lines without its container's indentation or quote marks.
+        body = [(numbered[i + k][0], text)
+                for k, text in enumerate(token.content.split("\n")[:-1], 1)]
         kind = None
         if info == "text" and any(t.startswith(PROMPT) for _, t in body):
             kind = "transcript"
@@ -169,14 +170,14 @@ def scan(unit, numbered, source, place_of, check=True):
                 block.commands = [(n, t) for n, t in body if t.strip()]
                 block.expected = []
             found.append(block)
-        i = end + 1
     return found
 
 
-def strip_indent(text, width):
-    """A fence's body line without the indentation its fence had (a fence in a list item)."""
-    lead = len(text) - len(text.lstrip(" "))
-    return text[min(lead, width):]
+def markdown(text):
+    """The CommonMark blocks of `text`, so a fence in a list or a quote is found and a heading's
+    marks in a comment, a <pre> or a fence are not taken for one."""
+    from markdown_it import MarkdownIt  # installed with Lectern, whose Python runs this
+    return MarkdownIt("commonmark").enable("table").parse(text)
 
 
 def check_declaration(block):
@@ -268,28 +269,21 @@ def deck_blocks(unit, deck_dir, assembled, course_dir):
 
 
 def source_headings(numbered):
-    """The 1-based lines of a chapter's headings outside fences, in order: ATX, setext and
-    raw HTML headings, as mdBook builds each into one <h1>-<h6>."""
+    """The 1-based lines of a chapter's headings, in order: ATX, setext and raw HTML headings,
+    as mdBook builds each into one <h1>-<h6>."""
     lines = []
-    marks = None
-    previous = ""
-    for n, text in numbered:
-        opening = FENCE.match(text)
-        if marks is None and opening:
-            marks = opening.group(2)
-            previous = ""
-            continue
-        if marks is not None:
-            if text.strip().startswith(marks[0] * len(marks)) and not text.strip().strip(marks[0]):
-                marks = None
-            continue
-        if ATX.match(text):
-            lines.append(n)
-        elif SETEXT.match(text) and previous.strip() and not ATX.match(previous):
-            lines.append(n - 1)
-        else:
-            lines += [n] * len(HTML_HEADING.findall(text))
-        previous = text
+    for token in markdown("\n".join(text for _, text in numbered)):
+        if token.type == "heading_open":
+            lines.append(numbered[token.map[0]][0])
+        elif token.type == "html_block":
+            shown = re.sub(r"<!--.*?(?:-->|\Z)", lambda m: "\n" * m.group().count("\n"),
+                           token.content, flags=re.S)
+            for k, text in enumerate(shown.split("\n")):
+                lines += [numbered[token.map[0] + k][0]] * len(HTML_HEADING.findall(text))
+        elif token.type == "inline":
+            lines += [numbered[token.map[0]][0]
+                      for child in token.children if child.type == "html_inline"
+                      and HTML_HEADING.match(child.content)]
     return lines
 
 
@@ -305,15 +299,16 @@ def chapter_blocks(unit, course_dir, src, rng, ids, page, pages, page_cells):
             text = included.read_text("utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        if scan(unit, numbered_lines(included), rel(included, course_dir), lambda _l: ""):
+        # A fence in the file, or a transcript's own lines, included into a fence here.
+        if any(line.startswith(PROMPT) for line in text.split("\n")) or scan(
+                unit, numbered_lines(included), rel(included, course_dir), lambda _l: ""):
             raise Refusal(
                 f"The unit {unit!r} includes {rel(included, course_dir)} in {source}, and it "
                 "holds a runnable code block, which the builder finds only in the chapter "
                 "itself: move the block into the chapter."
             )
     headings = source_headings(numbered)
-    has_code = any(FENCE.match(t) and FENCE.match(t).group(3) in ("text", "ikigai")
-                   for _, t in numbered)
+    has_code = bool(scan(unit, numbered, source, lambda _line: "", check=False))
     if len(headings) != len(ids):
         if has_code and (rng.get("from") or rng.get("to")):
             raise Refusal(
@@ -438,7 +433,8 @@ def ikigai_command():
             f"install ikigai {IKIGAI_VERSION} with tools/install_lectern.sh, or set IKIGAI to "
             f"an ikigai {IKIGAI_VERSION}."
         )
-    return exe
+    # The session runs in its scratch home, so a relative path is settled here.
+    return os.path.abspath(exe)
 
 
 def bare_env(home):
@@ -466,11 +462,13 @@ def clear_of_the_minute():
 class Finished:
     """What one session printed: the whole screen, and the part after each command."""
 
-    def __init__(self, screen, answers, timed_out, status):
+    def __init__(self, screen, answers, timed_out, status, unread=None):
         self.screen = screen
         self.answers = answers
         self.timed_out = timed_out
         self.status = status
+        # The index of the first line typed after the session had ended, or None.
+        self.unread = unread
 
 
 def type_into_repl(exe, commands, limit):
@@ -479,27 +477,41 @@ def type_into_repl(exe, commands, limit):
     it has run `limit` seconds."""
     clear_of_the_minute()
     with tempfile.TemporaryDirectory(prefix="ikigai-learn-replay-") as scratch:
-        scratch = Path(scratch)
+        scratch = Path(scratch).resolve()  # a Mac's temporary directory is behind a link
         home = scratch / "home"
         for sub in (".config/ikigai", ".local/share", ".local/state", ".cache", ".run", ".tmp"):
             (home / sub).mkdir(parents=True, exist_ok=True)
         (home / ".run").chmod(0o700)
+        # `show` writes its picture and opens no window on the machine that builds.
+        (home / ".config/ikigai/config.toml").write_text('show.opener = "none"\n', "utf-8")
         # Outside the home, so no command can list or read it.
         screen_path = scratch / "screen"
         answers = []
         start = time.monotonic()
         timed_out = False
+        unread = None
         with open(screen_path, "wb") as screen:
             child = subprocess.Popen(
                 [exe, "--quiet", "--no-config-mounts", "--config-home", str(home / ".config" / "ikigai")],
                 cwd=home, env=bare_env(home), stdin=subprocess.PIPE, stdout=screen, stderr=screen)
             try:
-                for command in commands:
+                child.stdin.write((SEAL + "\n").encode("utf-8"))
+                child.stdin.flush()
+                wait_for_answer(screen_path, 0, ANSWER_WAIT)
+                skip = screen_path.stat().st_size
+                if not screen_path.read_bytes().startswith(b"sealed"):
+                    raise Refusal(
+                        f"The ikigai at {exe} did not narrow what a replay may reach, so no "
+                        "runnable code block was run: install ikigai "
+                        f"{IKIGAI_VERSION} with tools/install_lectern.sh."
+                    )
+                for at, command in enumerate(commands):
                     before = screen_path.stat().st_size
                     try:
                         child.stdin.write((command + "\n").encode("utf-8"))
                         child.stdin.flush()
                     except (BrokenPipeError, OSError):
+                        unread = at
                         break
                     left = limit - (time.monotonic() - start)
                     if left <= 0:
@@ -524,9 +536,9 @@ def type_into_repl(exe, commands, limit):
                     child.kill()
                     child.wait()
         data = screen_path.read_bytes()
-    text = data.decode("utf-8", errors="replace")
+    text = data[skip:].decode("utf-8", errors="replace")
     pieces = [data[a:b].decode("utf-8", errors="replace") for a, b in answers]
-    return Finished(text, pieces, timed_out, child.returncode)
+    return Finished(text, pieces, timed_out, child.returncode, unread)
 
 
 def wait_for_answer(screen_path, before, wait):
@@ -670,6 +682,14 @@ def replay(sessions, limit=None):
                 f"The {session.kind} at {first.where()} did not finish within {limit:g} seconds, "
                 "the time limit for one replay: make it finish sooner, or declare it manual "
                 f"with {MANUAL_HINT}."
+            )
+        if done.unread is not None:
+            block, line, command = session.commands[done.unread]
+            raise Refusal(
+                f"The {block.kind} at the unit {block.unit!r}, {block.place} ({block.source} line "
+                f"{line}) runs `{plain(command)}` after the session has ended, so it was not "
+                "replayed: remove the line that ends the session, or declare the "
+                f"{block.kind} manual with {MANUAL_HINT}."
             )
         if session.kind == "cell":
             check_cells(session, done)

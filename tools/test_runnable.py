@@ -10,6 +10,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import stat
 import sys
 import tempfile
@@ -229,7 +230,7 @@ class Replay(unittest.TestCase):
         exe = self.fake(
             f"#!{sys.executable}\nimport json, os, sys\n"
             "if sys.argv[1:] == ['--version']:\n    print('ikigai 0.8.2'); sys.exit(0)\n"
-            "for line in sys.stdin:\n    print('ok', flush=True)\n"
+            "for line in sys.stdin:\n    print('sealed', flush=True)\n"
             f"json.dump({{'env': dict(os.environ), 'cwd': os.getcwd(), 'argv': sys.argv[1:]}}, "
             f"open({str(seen)!r}, 'w'))\n")
         own = self.tmp / "own-home"
@@ -242,7 +243,9 @@ class Replay(unittest.TestCase):
             self.build(DECK)
         got = json.loads(seen.read_text())
         home = Path(got["cwd"])
-        self.assertEqual(set(got["env"]), set(runnable.bare_env(home)))
+        # macOS adds __CF_USER_TEXT_ENCODING to every process by itself.
+        self.assertEqual(set(got["env"]) - {"__CF_USER_TEXT_ENCODING"},
+                         set(runnable.bare_env(home)))
         self.assertEqual(got["env"]["HOME"], str(home))
         for key, value in got["env"].items():
             if key.startswith(("XDG_", "TMP")):
@@ -294,6 +297,50 @@ class Replay(unittest.TestCase):
             "The unit 'c' includes books/learning/src/practice/part.md in "
             "books/learning/src/practice/sleep.md, and it holds a runnable code block, which the "
             "builder finds only in the chapter itself: move the block into the chapter."))
+
+    def test_a_transcript_included_into_a_fence_is_refused(self):
+        (self.sleep.parent / "s.txt").write_text("ikigai> source urn:iki:fn:toUpper a\nSTALE\n")
+        self.chapter("# Sleep on it\n\n## Review before bed\n\n```text\n{{#include s.txt}}\n```\n")
+        self.assertIn("includes books/learning/src/practice/s.txt", self.refused(CHAPTER))
+
+    # --- where a block may stand -----------------------------------------------------------
+
+    def test_a_block_in_a_list_or_a_quote_is_replayed(self):
+        block = ["```text", "ikigai> source urn:iki:fn:toUpper a", "STALE", "```"]
+        for first, rest in (("- a\n  - b\n\n", "    "), ("10. b\n\n", "    "), ("- b\n\n", "\t"),
+                            ("", "> ")):
+            body = first + "".join(rest + line + "\n" for line in block)
+            with self.subTest(body=body):
+                self.slides.write_text(body)
+                self.assertIn("slide 1 (units/d/slides/01.md line ", self.refused(DECK))
+                self.chapter("# Sleep on it\n\n## Review before bed\n\n" + body)
+                self.assertIn("says `STALE` where ikigai 0.8.2 printed `A`", self.refused(CHAPTER))
+
+    def test_a_range_builds_beside_marks_that_are_not_headings(self):
+        for before in ("- a\n---\n", "<!--\n## old\n-->\n", "> ## quoted\n",
+                       "<div>\n<pre>X\n---\n</pre>\n</div>\n"):
+            with self.subTest(before=before):
+                self.chapter(f"# Sleep on it\n\n{before}\n## Review before bed\n\n```text\n"
+                             "ikigai> source urn:iki:fn:toUpper a\nA\n```\n")
+                self.assertIn("replayed 1", self.build(chapter_from("review-before-bed")))
+
+    # --- what a session reaches ------------------------------------------------------------
+
+    def test_a_running_service_is_not_reached(self):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            server.settimeout(0.5)
+            port = server.getsockname()[1]
+            self.slides.write_text(f"```ikigai\nsource urn:http:get url=http://127.0.0.1:{port}/\n```\n")
+            self.assertIn("capability does not grant `urn:cap:net:*`", self.refused(DECK))
+            with self.assertRaises(TimeoutError):
+                server.accept()
+
+    def test_a_line_after_the_session_ended_is_refused(self):
+        self.slides.write_text("```ikigai\nquit\nsource urn:nope:x\n```\n")
+        self.assertEqual(self.refused(DECK), (
+            "The cell at the unit 'd', slide 1 (units/d/slides/01.md line 3) runs `source "
+            "urn:nope:x` after the session has ended, so it was not replayed: remove the line "
+            f"that ends the session, or declare the cell manual with {MANUAL}."))
 
     def test_a_rust_fence_is_not_checked(self):
         self.slides.write_text("```rust\nfn main() { this is not rust }\n```\n")
