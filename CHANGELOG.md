@@ -7,12 +7,15 @@
   one book. Each range is a page of its own, never joined: the first is the `page` form as
   before, and page `n` is the new name `urn:iki:learn:unit:name:{u}:release:id:{r}:part:number:{n}`.
   Each page says "Part 2 of 3" in its text and ends with plain previous and next links that
-  need no script. A link to a chapter or heading another range holds goes to that page. The
+  need no script. A link to a chapter, or to a heading, an author's `id` or a footnote, that
+  another range holds goes to that page. The
   unit's JSON lists its `pages` in order, `unit.toml` adds a `[[part]]` table per page after
   the first, and a section on a later page carries its `part`, which its HTML face follows. The
   builder refuses no ranges or more than three, a range list beside `chapter`, `from` or `to`,
   a range that is not a table or has an unknown field, and two ranges of one unit holding the
-  same heading anchor, each naming the unit. The form with one `chapter` builds the same
+  same heading anchor, each naming the unit. It also refuses one question on two pages of a
+  unit, and, in every chapter unit, `</main>` in the chapter's text, which hid what follows it
+  from the question and key checks. The form with one `chapter` builds the same
   release as before, and a release built before reads as a unit of one page. The sample
   course gains `review`, two ranges from two chapters (a new `practice/sleep.md`).
 

@@ -500,8 +500,9 @@ def chapter_links(chapters, out, page, text, omitted, published, where, linked=(
     A relative link that matches nothing in the book is resolved against the page's published
     address, as a browser would; under a `linked` address it leads there and is added to
     `leads`, the set the builder prints at the end of the build. `siblings` are the unit's
-    other pages, (href from this page, chapter page, heading anchors kept): a link to a heading
-    one of them keeps, or to its chapter when this page is not that chapter, goes there."""
+    other pages, (href from this page, chapter page, targets): a link to a target one of them
+    holds (a heading, an author's id or a footnote), or to its chapter when this page is not
+    that chapter, goes there. A target this page holds too stays here."""
     targets = FragmentTargets(text).targets | omitted
     # mdBook also publishes the first chapter at the book root.
     pages = {Path("index.html"): Path("index.html")}
@@ -586,13 +587,16 @@ def chapter_links(chapters, out, page, text, omitted, published, where, linked=(
         fragment = unquote(link.fragment)
         # Browsers handle top and text fragments without an element ID.
         browser_target = fragment.lower() == "top" or link.fragment.startswith(":~:text=")
+        suffix = url[len(link.path):]
+        on_page = target == page and (not fragment or browser_target
+                                      or fragment in targets - omitted)
+        if target is not None and not on_page:
+            for href, other, anchors in siblings:
+                if other == target and (not fragment or browser_target or fragment in anchors):
+                    return quote(href) + suffix
         if target is None or (target == page and fragment and fragment not in targets
                               and not browser_target):
             raise unresolved(url)
-        suffix = url[len(link.path):]
-        for href, other, anchors in siblings:
-            if other == target and (fragment in anchors if fragment else target != page):
-                return quote(href) + suffix
         if target == page and fragment not in omitted:
             # A self-link to README.md can render as README.html even on index.html.
             return url if relative == page and not folder else quote(page.name) + suffix
@@ -1003,6 +1007,12 @@ def build_range(unit, spec, rng, index, course_dir, scratch, theme, mdbook, env,
     text = repair_page(page.read_text("utf-8"))
     text, kept, omitted = cut(unit, chapter, text, rng.get("from"), rng.get("to"))
     page.write_text(text, "utf-8")
+    # The question lift, the key check and the parts' links all end the chapter at </main>.
+    if text.lower().count("</main") != 1:
+        raise Refusal(
+            f"The unit {unit!r} has </main> in the text of {chapter}, which ends the chapter "
+            "early: remove it, from a comment or a script too, or write it as &lt;/main&gt;."
+        )
     for level, anchor, heading, _, _ in kept:
         if not anchor or not ANCHOR.match(anchor):
             raise Refusal(
@@ -1084,10 +1094,10 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
     used = set()
     for number, part in enumerate(built, 1):
         here = dests[number - 1]
-        # A link to a chapter, or a heading, that another range of this unit holds goes to
-        # that range's page.
+        # A link to a chapter, or a target, that another range of this unit holds goes to that
+        # range's page.
         siblings = [(Path(os.path.relpath(dests[n - 1], here.parent)).as_posix(), other.page_rel,
-                     {anchor for _, anchor, _, _, _ in other.kept})
+                     FragmentTargets(other.text).targets)
                     for n, other in enumerate(built, 1) if n != number]
         try:
             navigate = chapter_links(chapters, part.out, part.page_rel, part.text, part.omitted,
@@ -1101,7 +1111,7 @@ def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env,
         headings = [part.kept[0][2] if part.kept else chapters[part.rng["chapter"]]
                     for part in built]
         for number, here in enumerate(dests, 1):
-            parts = [(Path(os.path.relpath(dest, here.parent)).as_posix(), heading)
+            parts = [(quote(Path(os.path.relpath(dest, here.parent)).as_posix()), heading)
                      for dest, heading in zip(dests, headings)]
             here.write_text(part_navigation(here.read_text("utf-8"), number, parts), "utf-8")
     sections = []

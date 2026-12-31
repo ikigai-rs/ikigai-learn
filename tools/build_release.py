@@ -559,6 +559,11 @@ def built_questions(unit, unit_out, spec):
             raise Refusal(f"The unit {unit!r} builds a malformed question into its {name} at "
                           f"line {e.line + offset}: {e.message}") from None
         for q in questions:
+            if any(q["id"] == other["id"] for other in found):
+                raise Refusal(
+                    f"The unit {unit!r} has the question {q['id']!r} on two of its pages: give "
+                    "each question in a unit its own id, or change the ranges so only one page "
+                    "holds it.")
             q["chapter"] = source
         found += questions
     return found
@@ -581,13 +586,13 @@ def check_built(root, manifest, order, found, used):
                 line = next((sq["line"] for f, sq in found[unit][1] if sq["id"] == q["id"]),
                             q["line"])
                 # The chapter as the unit names it, relative to the book's source directory.
-                name = next(rng["chapter"] for rng in chapter.unit_ranges(unit, spec)
-                            if q["chapter"].endswith("/" + rng["chapter"]))
+                name = max((rng["chapter"] for rng in chapter.unit_ranges(unit, spec)
+                            if q["chapter"].endswith("/" + rng["chapter"])), key=len)
                 raise Refusal(
                     f"The question {q['id']!r} at line {line} of {name} falls in "
                     f"both the unit {owner[at]!r} and the unit {unit!r}, and two units of one "
                     "page never share a question: set their ranges (from, to) so they do not "
-                    "overlap.")
+                    "overlap, or move the question out of the range they share.")
             owner[at] = unit
     for unit in order:
         keys = found[unit][0]
@@ -610,7 +615,8 @@ def check_built(root, manifest, order, found, used):
 # What the builder and the renderers write, never the author, and may match a short key by
 # chance: unit.toml (versions, the theme's name), mdBook's toc.html and favicon, and the
 # `@from` comments Lectern writes into assembled.md (`slide=1`). A chapter's page is read as
-# its title and its <main>, the chapter's own text; mdBook's markup around it is skipped.
+# its title and its <main>, the chapter's own text; mdBook's markup around it is skipped, and
+# so are the builder's "Part 2 of 3" and its links to the other parts.
 FROM = re.compile(r"^<!-- @from [^\n]*-->[ \t]*$", re.MULTILINE)
 
 
@@ -627,12 +633,20 @@ def generated(unit_out, path, pages):
     return False
 
 
-def page_text(page):
-    """A chapter page as the key match reads it: its <title> and its <main>."""
+PART_LINE = re.compile(r'\A(<main[^>]*>)\s*<p class="ikigai-learn-part">[^<]*</p>')
+PART_LINKS = re.compile(r'<nav class="ikigai-learn-parts"(?:(?!</nav>).)*</nav>\s*(</main>)\Z', re.S)
+PART_NUMBER = re.compile(r'^  "part": \d+$', re.MULTILINE)
+
+
+def page_text(page, several):
+    """A chapter page as the key match reads it: its <title> and its <main>, without what the
+    builder adds to each page of a unit of `several`."""
     title = re.search(r"<title>(.*?)</title>", page, re.S | re.I)
     start = page.find("<main")
     end = page.find("</main>", start)
     main = page[start:end + len("</main>")] if 0 <= start < end else page
+    if several:
+        main = PART_LINKS.sub(r"\1", PART_LINE.sub(r"\1", main))
     return (title.group(1) if title else "") + "\n" + main
 
 
@@ -663,7 +677,9 @@ def check_release_text(root, manifest, order, keys_of, used):
             if text is None:
                 continue
             if path in pages:
-                text = page_text(text)
+                text = page_text(text, len(pages) > 1)
+            elif path == unit_out / "sections.json":
+                text = PART_NUMBER.sub("", text)
             elif path == unit_out / "assembled.md":
                 text = FROM.sub("", text)
             if suffix in PAGE_SUFFIXES:

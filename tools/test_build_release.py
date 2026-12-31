@@ -507,7 +507,8 @@ key_checks = [
     (edit_manifest('from = "practice-that-sticks"\nto = "spacing-it-out"\n', ""), None,
      "build_release: The question 'plan-reviews' at line 40 of practice/retrieval.md falls in "
      "both the unit 'retrieval' and the unit 'spacing', and two units of one page never share a "
-     "question: set their ranges (from, to) so they do not overlap."),
+     "question: set their ranges (from, to) so they do not overlap, or move the question out "
+     "of the range they share."),
     # Fourth round, 5 and 8: a key file outside sealed/keys/; a README in sealed/keys/.
     (write("sealed/retrieval.toml", RETRIEVAL_KEYS), None,
      "build_release: The file sealed/retrieval.toml is a key file outside sealed/keys/, where "

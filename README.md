@@ -266,12 +266,14 @@ a section on page `n` says `"part": n` in `sections.json`. A release built befor
 neither and reads as a unit of one page. Each page says where it is (`Part 2 of 3`) at the top
 of its `<main>`, and ends with a `<nav aria-label="Parts of this unit">` of plain previous and
 next links, which work with no script. The chapter link rules hold on every page, and a link
-from one range to a chapter, or a heading, that another range of the unit holds goes to that
-page. A section's name does not say which range it came from, so the builder refuses two ranges
+from one range to a chapter, or to a heading, an author's `id` or a footnote, that another range
+of the unit holds goes to that page. A section's name does not say which range it came from, so the builder refuses two ranges
 of one unit that hold the same heading anchor, naming the unit and the anchor. It refuses no
 ranges or more than three, `chapter`, `from` or `to` set beside the list, a range that is not a
 table, and a field a range does not have, each naming the unit. Two units may use the same range;
-a question in it still belongs to one unit only, as below. Three is the dispatcher's small first
+a question in it still belongs to one unit only, as below, and to one page of that unit. Chapter
+text may not hold `</main>`, in a comment or a script either, since it would end the page's text
+early. Three is the dispatcher's small first
 choice, and may change once real units exist.
 
 **Links to the published book.** In `course.toml`, key the book table by the same

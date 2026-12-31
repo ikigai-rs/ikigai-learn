@@ -99,7 +99,10 @@ and this file will say what has not been tested.
   sentences, each naming the unit: no ranges or more than three ("lists 4 ranges, and a unit
   has one to 3, each its own page: …"), `chapter`, `from` or `to` beside the list, a range that
   is not a table, an unknown field in a range, and two ranges holding one heading anchor (naming
-  the anchor and both parts). `tools/test_chapter_ranges.py` pins all of them word for word.
+  the anchor and both parts). `tools/test_chapter_ranges.py` pins all of them word for word,
+  with one question on two pages of a unit ("give each question in a unit its own id, or change
+  the ranges so only one page holds it"), and checks the start of the refusal of `</main>` in a
+  chapter's text ("remove it, from a comment or a script too, or write it as &lt;/main&gt;").
 - **Chapter asset refusals** (`tools/chapter.py`, `tools/chapter_assets.py`, `tools/build_release.py`)
   name the unit and ask the author to supply a list of paths, fix or remove a missing or
   out-of-bounds entry, name a file
