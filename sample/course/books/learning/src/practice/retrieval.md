@@ -43,6 +43,14 @@ prompt: Write your own list of waits for one idea from this chapter, then
   put the first review in your calendar.
 -->
 
+The ikigai REPL answers the same way every time you ask it. Type this at its prompt:
+
+```text
+ikigai> source urn:iki:fn:toUpper recall
+RECALL
+[computed]
+```
+
 ## What to try next
 
 Pick one idea from today and plan when you will recall it again.

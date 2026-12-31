@@ -1005,6 +1005,9 @@ def build_range(unit, spec, rng, index, course_dir, scratch, theme, mdbook, env,
         if (out / extra).exists() and out / extra != page:
             (out / extra).unlink()
     text = repair_page(page.read_text("utf-8"))
+    # Every heading of the whole chapter, before the cut: where tools/runnable.py finds the
+    # range's code blocks in the Markdown.
+    ids = [h[1] for h in Headings(text).found]
     text, kept, omitted = cut(unit, chapter, text, rng.get("from"), rng.get("to"))
     page.write_text(text, "utf-8")
     # The question lift, the key check and the parts' links all end the chapter at </main>.
@@ -1038,7 +1041,7 @@ def build_range(unit, spec, rng, index, course_dir, scratch, theme, mdbook, env,
             )
     source = (Path(where_of(book_dir, course_dir)) / work_src.relative_to(work) / chapter).as_posix()
     return Built(rng=rng, out=out, page=page, page_rel=page_rel, text=text, kept=kept,
-                 omitted=omitted, work_src=work_src, source=source)
+                 omitted=omitted, work_src=work_src, source=source, ids=ids)
 
 
 def part_folder(number):
@@ -1071,13 +1074,16 @@ def part_navigation(text, number, parts):
 
 
 def build_chapter(unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, book, shared, published,
-                  linked=(), leads=None):
+                  linked=(), leads=None, ranges=None):
     """Build one chapter unit, one page per range: the first into unit_out/page/, each other
     into unit_out/part/{n}/, and write its sections. Return [(relative page path, chapter
-    source, range)] in order and the shared files this unit uses."""
+    source, range)] in order and the shared files this unit uses. When `ranges` is a list,
+    append (range, the anchors of every heading of its whole chapter) to it, page by page."""
     book_dir, config, src, chapters = book
     built = [build_range(unit, spec, rng, i, course_dir, scratch, theme, mdbook, env, book)
              for i, rng in enumerate(unit_ranges(unit, spec))]
+    if ranges is not None:
+        ranges.extend((part.rng, part.ids) for part in built)
     # A section's name carries no range, so an anchor names one heading of the unit.
     held = {}
     for number, part in enumerate(built, 1):

@@ -2,6 +2,26 @@
 
 ## 0.2.2 (unreleased)
 
+- Ledger #4461: the release builder replays every runnable code block of every unit against
+  the pinned `ikigai` 0.8.2, and refuses the release on a difference
+  (`tools/runnable.py`). A transcript (a `text` fence of `ikigai> ` lines and what each
+  prints) is replayed by the ikigai Book's rules, in one `ikigai --quiet` REPL in a scratch
+  home; a cell (an `ikigai` fence) is run with the other cells of its deck or page in one
+  session, and a line ikigai refuses refuses the build. `<!-- transcript: continues -->` and
+  `<!-- transcript: manual — why -->` work as in the Book; a range that begins with a
+  `continues` block is replayed with the earlier blocks of its chapter; a manual block with no
+  reason is refused. Each refusal names the unit, the slide or section, the source file and
+  line, and the first line that differs with both sides. Every session has a 60-second limit.
+  The build prints the number of blocks replayed and each manual block with its reason, and
+  writes none of it into the release. The replay runs with a scratch home, an environment
+  built from nothing, `--no-config-mounts` and a sealed capability with no network, secrets or git; a block that shows `capability: root` is `manual`. The Book's page declarations and the console
+  runner's block kinds are refused, as is a runnable block in an included file. A `rust` fence
+  is not checked. New `tools/install_ikigai.sh` fetches ikigai-cli 0.8.2 from its
+  GitHub release for x86_64 Linux, ARM Linux and Apple silicon against a SHA-256 written in
+  the script; `tools/install_lectern.sh` runs it unless `IKIGAI` is set. A course with a
+  runnable block, built with no ikigai or another version, is refused with what to run. The
+  sample course gains one transcript (the `spacing` unit) and one cell (the `intro` deck).
+
 - Ledger #5364: a chapter unit may list up to three ranges, in order, as
   `[[unit.{u}.range]]` tables, each with a `chapter` and an optional `from` and `to`, all from
   one book. Each range is a page of its own, never joined: the first is the `page` form as

@@ -16,3 +16,9 @@ Note: Speaker notes become prose in the transcript.
 ## What comes next
 
 Practice, spaced over days.
+
+Run it yourself: the same question, the same answer.
+
+```ikigai
+source urn:iki:fn:toUpper spaced
+```

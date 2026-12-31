@@ -14,7 +14,8 @@ decides which graphs exist, so there is nothing to filter afterward.
 Status: **the release grant is built** (`ikigai_learn::release`, ledger #4151), and **stage W1
 is built** (`ikigai_learn::course`, `tools/build_release.py`, ledger #4458): a course release
 built by Lectern at a git tag, served as the course, unit, form and slide names marked below.
-**Chapter units are built** (ledger #4465): a unit may be one chapter of an mdBook book, or a
+**Runnable code is replayed at build time** (ledger #4461): every transcript and cell in a
+unit, against the pinned `ikigai`, before a release is written. **Chapter units are built** (ledger #4465): a unit may be one chapter of an mdBook book, or a
 range of one, built by a pinned mdBook under the course's one Lectern theme and cited by section;
 a chapter unit may list up to three ranges, each its own page (ledger #5364). **Teacher profiles are built**
 (`ikigai_learn::teacher`, ledger #4528). **Class offerings and their listings are built**
@@ -460,7 +461,79 @@ files (built by ikigai-tutorial's `pages.yml` from `crates/book-wasm`) in the bo
 `src/wasm/`, and mdBook copies them into `page/wasm/`. Each unit then carries its own copy,
 about 27 MB for the ikigai Book; sharing one copy across units is a later item. Without
 those files the cells say the kernel did not load, and Run stays disabled. The build-time
-check of code blocks is ledger #4461, for both kinds.
+check of code blocks is ledger #4461, for both kinds: "Runnable code: replayed at build time"
+below.
+
+## Runnable code: replayed at build time
+
+A stale example must never ship, so `tools/build_release.py` replays every runnable code block
+of every unit (`tools/runnable.py`, ledger #4461) against one pinned `ikigai`, and refuses the
+release on a difference. Two forms are runnable, both already in use; there is no third.
+
+- **A transcript**: a ```` ```text ```` fence whose lines beginning `ikigai> ` are typed, each
+  followed by what it prints. This is the ikigai Book's form, and it is replayed by the Book's
+  rules (`crates/book-urns/tests/book_transcripts.rs` and the README's "And the transcripts" in
+  ikigai-rs/ikigai-tutorial): the `ikigai> ` lines are typed into one `ikigai --quiet` REPL on
+  its stdin, a line at a time at a reader's pace (never as `-c` arguments), in a scratch home
+  of its own, and the screen (stdout and stderr in the order written) is compared with the
+  block's other lines. Verdict lines (any line in square brackets, as in the Book), durations, a trace
+  node's verdict and a file thread's generation are normalized on both sides, a cache
+  readout's tied rows are sorted, and a line that is `…` alone matches any run of lines.
+- **A cell**: an ```` ```ikigai ```` fence, which a deck renders as `<ikigai-cell>`. It holds
+  only the lines to run. A deck's or a page's cells share the reader's one kernel, so the
+  builder types every cell's lines, in order, into one session per deck or per page, and a
+  line the REPL refuses (an `error:` line) refuses the build. (Lectern at the pin still shows
+  an `ikigai` fence as a code block; rendering it as `<ikigai-cell>` is the follow-up named
+  above.)
+
+Two declarations, an HTML comment within the five lines above the fence, never past an
+earlier fence, exactly as the Book writes them:
+
+- `<!-- transcript: continues -->`: the next part of the same sitting, replayed with the
+  transcripts before it. In a deck that is the deck's earlier transcripts. In a chapter unit
+  whose range begins with a `continues` block, it is the earlier blocks of its chapter, even
+  those outside the range. A `continues` with nothing before it, after a `manual` block, or on
+  a cell is refused.
+- `<!-- transcript: manual — why -->`: a block the command line cannot answer (a cell whose
+  kernel is the browser's and holds what the page declares, say). It is not run, and the build
+  prints it with its reason. A `manual` with no reason is refused.
+
+A refusal names the unit, the slide (a deck) or the section (a chapter, by its heading anchor),
+the source file and line, and the first line that differs, with both sides. Every session has
+a time limit (60 seconds), and one that does not finish is refused with that limit. The build
+prints how many blocks it replayed and every manual block with its reason; none of that goes
+into the release, so an unchanged course still builds byte for byte the same.
+
+**Left out, and refused where used.** The Book's page declarations (`<!-- transcripts:
+workspace … -->`, which copies repository files into the replay, and the console runner's
+`home` and `normalize`), and the console runner's block kinds (`run`, `serve`, `stop`,
+`restart`, `file`, `; normalize`, `; exit`). A runnable block in a file a chapter includes is
+refused too (move it into the chapter), as is a range of a chapter with runnable blocks whose
+Markdown headings do not match the headings mdBook built.
+
+**Not checked.** A `rust` fence, or any fence other than these two, is not checked by this
+builder.
+
+**The pinned binary.** `ikigai-cli` 0.8.2, from its GitHub release `ikigai-cli-v0.8.2`:
+`tools/install_ikigai.sh DIR` fetches the archive for x86_64 Linux, ARM Linux or Apple silicon
+(the release's three platforms) and checks it against the SHA-256 written in the script before
+unpacking it. `tools/install_lectern.sh` runs it into the environment's `bin/`, where the
+builder looks, unless `IKIGAI` names another; either way the builder refuses any ikigai whose
+`--version` is not `ikigai 0.8.2`, with a sentence that says what to run. A course with no
+runnable block (or only manual ones) needs no binary.
+
+**Nothing of the person's own.** Each session runs in a fresh scratch directory outside the
+course, which is its working directory, `HOME`, every XDG directory, its `TMPDIR` and (named
+with `--config-home`) its config home. Its environment is built from nothing: no inherited
+variable reaches `ikigai`. `--no-config-mounts` declines any topology. Before a
+course's first line the session is sealed (`cap seal`) to the jailed files, Lisp and the
+kernel's own readouts, so no line reaches the network (a service on this machine included), a
+Mac's Keychain, mail, a calendar or git; a block that needs one, or that shows
+`capability: root`, is `manual`. Nothing of the course is copied in, so its `sealed/` keys are not in the replay's
+file root (`urn:file:` is jailed there and refuses `..` and absolute paths). The replay is not
+an operating-system sandbox: `ikigai` runs as the person building, and this builder does not
+take away what that account could read through a module that opens the file system outside
+the kernel's jailed file root.
 
 ## Questions and exercises: one directive for decks and chapters
 
