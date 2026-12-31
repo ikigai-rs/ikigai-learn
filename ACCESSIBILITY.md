@@ -129,6 +129,35 @@ and this file will say what has not been tested.
   a test. `install_lectern.sh` says in one line when `MDBOOK` is set and no mdBook is fetched.
 - **`tools/install_lectern.sh`'s refusals**: an unset or short `LECTERN_COMMIT`. Not pinned by a
   test.
+- **The replay of runnable code blocks** (`tools/runnable.py`, through `tools/build_release.py`,
+  ledger #4461): one sentence each on standard error, prefixed `build_release:`, naming the
+  unit, the slide or section, the source file and line, and what to change. Each is pinned word
+  for word in `tools/test_runnable.py`, by the test named after it:
+  - a transcript whose output differs, with both sides of the first line that differs, or
+    "nothing more" for the side that ran out (`test_a_wrong_output_names_the_place_and_both_sides`,
+    `test_output_the_block_does_not_show_is_a_difference`; a missing earlier session in
+    `test_without_continues_the_same_block_replays_alone_and_fails`, by its start);
+  - a cell line ikigai refused, with ikigai's own reason (`test_a_refused_cell_line_refuses_the_build`);
+  - a block that did not finish within the time limit, naming the limit in seconds
+    (`test_a_block_that_never_finishes_meets_the_time_limit`);
+  - a `manual` declaration with no reason (`test_a_manual_block_with_no_reason_is_refused`);
+  - `continues` with nothing before it (`test_continues_with_nothing_before_it_is_refused`) and
+    on a cell (`test_continues_on_a_cell_is_refused`);
+  - a declaration a REPL replay does not know (`test_a_console_kind_is_refused`) and a page's
+    `<!-- transcripts: … -->` declaration (`test_a_page_workspace_is_refused`);
+  - a runnable block in an included file (`test_a_runnable_block_in_an_included_file_is_refused`);
+  - no ikigai (`test_a_missing_binary_is_refused_only_when_a_block_needs_it`) and an ikigai
+    that is not 0.8.2, or not runnable (`test_another_version_is_refused`).
+  Two are not pinned by a test: a `continues` block after a `manual` one, and a chapter whose
+  Markdown headings do not match the headings mdBook built.
+  On success the builder prints, on standard output, one line with the number of blocks
+  replayed, then one line per manual block with its place and its reason, indented two spaces
+  (`test_a_manual_block_with_a_reason_is_reported_and_not_run`,
+  `test_a_transcript_that_matches_is_replayed_and_counted`). None of it goes into the release.
+- **`tools/install_ikigai.sh`** (run by `tools/install_lectern.sh` unless `IKIGAI` is set): two
+  sentences, prefixed `install_ikigai:`, in the shape of `install_mdbook.sh`'s: a platform the
+  release does not have, and a digest mismatch. Neither is pinned by a test.
+  `install_lectern.sh` says in one line when `IKIGAI` is set and no ikigai is fetched.
 - **The course endpoints' error sentences** (`crates/ikigai-learn/src/course.rs`): a key that is
   not a name, a slide number that is not one, a form a unit does not have, a name in no built
   release. Their error kinds are pinned by `crates/ikigai-learn/tests/course.rs`, not their words.

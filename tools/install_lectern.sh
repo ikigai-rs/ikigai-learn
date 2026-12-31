@@ -9,7 +9,7 @@
 # locked set, and pip records the commit in the package's direct_url.json, which
 # tools/build_release.py checks against LECTERN_COMMIT before it builds. It ends by installing
 # the pinned mdBook into the environment's bin/ with tools/install_mdbook.sh, unless MDBOOK is
-# set.
+# set, and the pinned ikigai with tools/install_ikigai.sh, unless IKIGAI is set.
 #
 # Lectern (github.com/bsletten/lectern-slides) is read-only to this repository: installed
 # from a pinned commit, never forked or changed.
@@ -44,4 +44,12 @@ if [ -n "${MDBOOK:-}" ]; then
   echo "install_lectern: MDBOOK is set, so no mdBook is installed; the builder runs ${MDBOOK}."
 else
   "$here/install_mdbook.sh" "$venv/bin"
+fi
+# The pinned ikigai, which replays a course's runnable code blocks (tools/runnable.py), beside
+# lectern in the same way (tools/install_ikigai.sh checks the archive's digest). With IKIGAI
+# set, the builder runs that ikigai instead (and checks its version).
+if [ -n "${IKIGAI:-}" ]; then
+  echo "install_lectern: IKIGAI is set, so no ikigai is installed; the builder runs ${IKIGAI}."
+else
+  "$here/install_ikigai.sh" "$venv/bin"
 fi

@@ -1370,3 +1370,6 @@ print(f"ok: {len(checks) + len(chapter_checks) + 2} refusals, {len(loads)} remot
 # Keep the focused chapter regressions in the same CI command as the builder suite.
 subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE),
                 "-p", "test_chapter_*.py"], check=True)
+# And the replay of runnable code blocks against the pinned ikigai (ledger #4461).
+subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE),
+                "-p", "test_runnable.py"], check=True)

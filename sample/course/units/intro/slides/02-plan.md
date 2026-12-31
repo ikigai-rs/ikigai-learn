@@ -14,3 +14,9 @@ option b: Testing yourself on it
 ## What comes next
 
 Practice, spaced over days.
+
+Run it yourself: the same question, the same answer.
+
+```ikigai
+source urn:iki:fn:toUpper spaced
+```

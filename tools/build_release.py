@@ -32,8 +32,10 @@ from another host (a release must be self-contained: a viewer's request to a CDN
 nobody here controls). For questions (tools/directive.py, the README's "What the builder
 refuses"), it refuses anything under sealed/ read into a unit, a directive the lift would
 refuse (naming the source file and line), a unit's key in its sources or in the built release,
-a directive in two units, a key for an undeclared question and a self check with no key. A
-refused build writes nothing.
+a directive in two units, a key for an undeclared question and a self check with no key. It
+replays every runnable code block (a transcript or a cell) against the pinned ikigai and refuses
+a difference, a refused line or a block that does not finish (tools/runnable.py, ledger #4461).
+A refused build writes nothing.
 
 Run it with the Python of the environment tools/install_lectern.sh made, with LECTERN_COMMIT
 set to the commit installed there:
@@ -41,7 +43,8 @@ set to the commit installed there:
     LECTERN_COMMIT=<commit> VENV/bin/python tools/build_release.py COURSE_DIR RELEASE OUT_DIR [--pdf]
 
 and, when the course has a chapter unit, mdBook 0.5.4 beside lectern
-(tools/install_lectern.sh puts it there) or named by MDBOOK.
+(tools/install_lectern.sh puts it there) or named by MDBOOK; when it has a runnable code block,
+ikigai 0.8.2 beside lectern (the same) or named by IKIGAI.
 """
 import argparse
 import json
@@ -58,6 +61,7 @@ from pathlib import Path
 import chapter
 import chapter_assets
 import directive
+import runnable
 from chapter import Refusal
 
 MANIFEST_FORMAT = "urn:iki:learn:manifest:v1"
@@ -797,15 +801,27 @@ def build(course_dir, release, out_dir, pdf):
         assets = root / "assets" / manifest["name"]
         shared = {}
         used = {}
+        # The runnable code blocks (tools/runnable.py): one list of sessions, replayed once
+        # the release is built and checked, before anything is moved into place.
+        sessions = []
+        manual = []
         for unit in order:
             spec = manifest["unit"][unit]
             unit_out = root / "unit" / unit
             if unit in books:
                 unit_out.mkdir(parents=True)
                 book_assets = shared.setdefault(books[unit][0].resolve(), assets / unit)
+                ranges = []
                 pages, used[unit] = chapter.build_chapter(
                     unit, spec, course_dir, scratch, unit_out, theme, mdbook, env, books[unit],
-                    book_assets, published[unit], linked[unit], leads)
+                    book_assets, published[unit], linked[unit], leads, ranges)
+                for number, (rng, ids) in enumerate(ranges, 1):
+                    cells = []
+                    transcripts = runnable.chapter_blocks(
+                        unit, course_dir, books[unit][2], rng, ids, number, len(ranges), cells)
+                    sessions += runnable.sessions_of(transcripts, cells)
+                    manual += [b for b in transcripts + cells
+                               if b.decl == "manual" and not getattr(b, "earlier", False)]
                 (unit_out / "unit.toml").write_text(chapter.unit_toml(theme, pages), "utf-8")
                 check_self_contained(unit, unit_out, used[unit])
                 continue
@@ -813,6 +829,11 @@ def build(course_dir, release, out_dir, pdf):
             shutil.copytree(course_dir / spec["path"], deck)
             unit_out.mkdir(parents=True)
             run([lectern, "assemble", str(deck), "-o", str(unit_out / "assembled.md")], env, unit)
+            blocks = runnable.deck_blocks(unit, course_dir / spec["path"],
+                                          unit_out / "assembled.md", course_dir)
+            sessions += runnable.sessions_of([b for b in blocks if b.kind == "transcript"],
+                                             [b for b in blocks if b.kind == "cell"])
+            manual += [b for b in blocks if b.decl == "manual"]
             run([lectern, "build", str(deck), "-t", theme, "-o", str(unit_out / "slides")],
                 env, unit)
             outline = scratch / "outline" / unit
@@ -827,6 +848,7 @@ def build(course_dir, release, out_dir, pdf):
                 f'kind = "{kind}"\nlectern = "{pin}"\ntheme = "{theme}"\n', "utf-8")
             check_self_contained(unit, unit_out)
         check_built(root, manifest, order, found, used)
+        replayed = runnable.replay(sessions)
         for part in ("course", "unit", "assets"):
             if not (root / part).is_dir():
                 continue
@@ -836,6 +858,8 @@ def build(course_dir, release, out_dir, pdf):
                     shutil.rmtree(target)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(built), str(target))
+    for line in runnable.report(replayed, manual):
+        print(line)
     if leads:
         # No request is made: the author checks that each page exists.
         print("build_release: chapter links lead to these pages beside the book, "
