@@ -1,0 +1,29 @@
+[
+ {
+  "anchor": "what-to-try-next",
+  "level": 2,
+  "heading": "What to try next",
+  "source": "books/learning/src/practice/retrieval.md"
+ },
+ {
+  "anchor": "sleep-on-it",
+  "level": 1,
+  "heading": "Sleep on it",
+  "source": "books/learning/src/practice/sleep.md",
+  "part": 2
+ },
+ {
+  "anchor": "review-before-bed",
+  "level": 2,
+  "heading": "Review before bed",
+  "source": "books/learning/src/practice/sleep.md",
+  "part": 2
+ },
+ {
+  "anchor": "check-in-the-morning",
+  "level": 2,
+  "heading": "Check in the morning",
+  "source": "books/learning/src/practice/sleep.md",
+  "part": 2
+ }
+]

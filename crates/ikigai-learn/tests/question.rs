@@ -208,6 +208,25 @@ fn a_chapter_question_belongs_to_the_range_that_holds_it() {
     assert!(matches!(outside, Err(Error::NotFound(_))), "{outside:?}");
 }
 
+/// A unit of several pages: a question on a later page is the unit's, and names that page's
+/// chapter and section.
+#[test]
+fn a_question_on_a_later_page_is_the_units() {
+    let k = kernel();
+    let unit = "urn:iki:learn:unit:name:pages:release:id:v1";
+    let id = "urn:iki:learn:question:unit:name:pages:release:id:v1:id:define-spacing";
+    assert_eq!(
+        get(&k, unit, &reader()).unwrap()["questions"],
+        serde_json::json!([id])
+    );
+    let q = get(&k, id, &reader()).unwrap();
+    assert_eq!(q["provenance"]["file"], "practice/retrieval.md");
+    assert_eq!(
+        q["provenance"]["section"],
+        "urn:iki:learn:section:unit:name:pages:release:id:v1:anchor:name:spacing-it-out"
+    );
+}
+
 const KEY: &str =
     "urn:iki:learn:key:course:id:sample:release:id:v1:unit:name:deck:question:id:why-test";
 

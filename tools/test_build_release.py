@@ -117,6 +117,16 @@ def edit_manifest(old, new):
     return edit
 
 
+def without_review(course):
+    """The sample course without its unit of two ranges, whose first holds the end of
+    practice/retrieval.md."""
+    manifest = course / "course.toml"
+    text = manifest.read_text()
+    assert '"spacing", "review"]' in text
+    text = text.replace('"spacing", "review"]', '"spacing"]')
+    manifest.write_text(text[:text.index("\n# Two ranges from two chapters")] + "\n")
+
+
 def edit_book(name, old, new):
     def edit(course):
         path = course / "books" / "learning" / name
@@ -497,7 +507,8 @@ key_checks = [
     (edit_manifest('from = "practice-that-sticks"\nto = "spacing-it-out"\n', ""), None,
      "build_release: The question 'plan-reviews' at line 40 of practice/retrieval.md falls in "
      "both the unit 'retrieval' and the unit 'spacing', and two units of one page never share a "
-     "question: set their ranges (from, to) so they do not overlap."),
+     "question: set their ranges (from, to) so they do not overlap, or move the question out "
+     "of the range they share."),
     # Fourth round, 5 and 8: a key file outside sealed/keys/; a README in sealed/keys/.
     (write("sealed/retrieval.toml", RETRIEVAL_KEYS), None,
      "build_release: The file sealed/retrieval.toml is a key file outside sealed/keys/, where "
@@ -677,7 +688,9 @@ with tempfile.TemporaryDirectory() as tmp:
     course = Path(tmp) / "course"
     shutil.copytree(SAMPLE, course)
     src = course / "books/learning/src"
-    # Neither a mention nor a reference outside both ranges is a publication request.
+    # Neither a mention nor a reference outside both ranges is a publication request. The
+    # review unit holds the chapter's end, so it is left out here.
+    without_review(course)
     (src / "private.txt").write_text("never-publish-this")
     (src / "practice/unused.svg").write_text("<svg>never-publish-this</svg>")
     (src / "practice/unused.js").write_text("import 'https://example.org/not-used.js'")

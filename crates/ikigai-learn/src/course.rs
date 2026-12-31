@@ -15,6 +15,7 @@
 //! | `urn:iki:learn:course:id:{c}:release:id:{r}` | `{r}/course/{c}/manifest.toml` | JSON: modules, each an ordered list of unit names |
 //! | `urn:iki:learn:unit:name:{u}:release:id:{r}` | `{r}/unit/{u}/unit.toml`, `assembled.md` or `sections.json` | JSON: the source kind, its theme, its forms and its slides or sections |
 //! | `urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}` | `slides/index.html`, `outline.md`, or the chapter's page | the face itself |
+//! | `urn:iki:learn:unit:name:{u}:release:id:{r}:part:number:{n}` | the page of the unit's `n`th range, from 2 | the page itself |
 //! | `urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}` | `{r}/unit/{u}/assembled.md` | JSON: the source file and slide number, and the HTML face |
 //! | `urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}` | `{r}/unit/{u}/sections.json` | JSON: the source file and heading, and the HTML face |
 use ikigai_core::{
@@ -37,6 +38,9 @@ pub const COURSE_TEMPLATE: &str = "urn:iki:learn:course:id:{c}:release:id:{r}";
 pub const UNIT_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}";
 /// A face of a unit's build.
 pub const FORM_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}:form:name:{f}";
+/// Page `n` (from 2) of a chapter unit that lists several ranges, each its own page. Its first
+/// page is the `page` form.
+pub const PART_TEMPLATE: &str = "urn:iki:learn:unit:name:{u}:release:id:{r}:part:number:{n}";
 /// One slide of a unit at a release.
 pub const SLIDE_TEMPLATE: &str = "urn:iki:learn:slide:unit:name:{u}:release:id:{r}:number:{n}";
 /// One section of a chapter unit at a release: a heading anchor in the chapter (or in the
@@ -302,6 +306,25 @@ pub fn space(store: &str) -> EndpointSpace {
             form,
         )
     );
+    // Bound before the unit's own template, whose `{r}` would otherwise take the rest.
+    space = space.bind(
+        template(PART_TEMPLATE),
+        endpoint(
+            "learn-part",
+            "One page of a chapter unit that lists several ranges",
+            "The page itself: mdBook's HTML for the unit's `n`th range, with plain previous and \
+                 next links to the unit's other pages and its place (\"Part 2 of 3\") in its \
+                 text. The first page is the `page` form. NotFound for page 1, past the last \
+                 page, and for a deck.",
+            &[
+                ("u", "the unit's name"),
+                ("r", "the release: a git tag"),
+                ("n", "the page's number, from 2"),
+            ],
+            &store,
+            part,
+        ),
+    );
     pair!(
         UNIT_TEMPLATE,
         "urn:learn:unit:name:{u}:release:{r}",
@@ -412,6 +435,8 @@ fn endpoint(
     }
     d = if name == "learn-form" {
         d.output("text/html").output("text/markdown")
+    } else if name == "learn-part" {
+        d.output("text/html")
     } else {
         d.output(JSON)
     };
@@ -508,6 +533,48 @@ pub(crate) struct UnitFile {
     pub(crate) page: Option<String>,
     from: Option<String>,
     to: Option<String>,
+    /// The unit's other pages, in order, one per range after the first. A release built
+    /// before units listed ranges has none.
+    #[serde(default)]
+    part: Vec<PartFile>,
+}
+
+/// One page of a chapter unit after its first, as the builder writes it in `unit.toml`.
+#[derive(Deserialize)]
+struct PartFile {
+    number: usize,
+    chapter: Option<String>,
+    page: Option<String>,
+}
+
+impl UnitFile {
+    /// Every page of a chapter unit in order, each with its chapter source: the `page`, then
+    /// each part's. A page path that is not a chain of keys is dropped.
+    pub(crate) fn pages(&self) -> Vec<(usize, Option<&str>, Option<&str>)> {
+        fn usable(p: &Option<String>) -> Option<&str> {
+            p.as_deref().filter(|p| p.split('/').all(is_key))
+        }
+        std::iter::once((1, usable(&self.page), self.chapter.as_deref()))
+            .chain(
+                self.part
+                    .iter()
+                    .map(|p| (p.number, usable(&p.page), p.chapter.as_deref())),
+            )
+            .collect()
+    }
+}
+
+fn part_iri(u: &str, r: &str, n: usize) -> String {
+    format!("{}:part:number:{n}", unit_iri(u, r))
+}
+
+/// The HTML face of page `n` of a chapter unit: the `page` form for the first.
+fn page_iri(u: &str, r: &str, n: usize) -> String {
+    if n <= 1 {
+        format!("{}:form:name:page", unit_iri(u, r))
+    } else {
+        part_iri(u, r, n)
+    }
 }
 
 /// One heading of a chapter unit, as the builder writes it in `sections.json`.
@@ -517,6 +584,9 @@ struct Section {
     level: u8,
     heading: String,
     source: String,
+    /// The page that holds it, from 2; absent on the first page.
+    #[serde(default)]
+    part: Option<usize>,
 }
 
 async fn sections(inv: &Invocation<'_>, store: &str, u: &str, r: &str) -> Result<Vec<Section>> {
@@ -625,15 +695,19 @@ fn unit<'a>(
                     serde_json::Value::Null
                 };
                 body["sections"] = json!(sections);
+                let pages: Vec<_> = file
+                    .pages()
+                    .iter()
+                    .map(|(n, _, _)| page_iri(u, r, *n))
+                    .collect();
+                body["pages"] = json!(pages);
             }
         }
-        let page = file.page.as_deref().filter(|p| p.split('/').all(is_key));
-        let questions: Vec<_> =
-            crate::question::lift(inv, store, u, r, kind, page, file.chapter.as_deref())
-                .await?
-                .iter()
-                .map(|(q, _)| crate::question::question_iri(u, r, &q.id))
-                .collect();
+        let questions: Vec<_> = crate::question::lift(inv, store, u, r, kind, &file.pages())
+            .await?
+            .iter()
+            .map(|(q, _)| crate::question::question_iri(u, r, &q.id))
+            .collect();
         body["questions"] = json!(questions);
         Ok(json_repr(body))
     })
@@ -705,6 +779,52 @@ fn slide<'a>(
     })
 }
 
+fn part<'a>(
+    inv: &'a Invocation<'_>,
+    store: &'a str,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Representation>> + Send + 'a>> {
+    Box::pin(async move {
+        let (u, r) = (key(inv, "u")?, key(inv, "r")?);
+        let raw = inv.bindings.get("n").unwrap_or("");
+        let n: usize = raw
+            .parse()
+            .ok()
+            .filter(|n| *n >= 1 && raw.bytes().all(|b| b.is_ascii_digit()) && !raw.starts_with('0'))
+            .ok_or_else(|| Error::InvalidArgument {
+                name: "n".into(),
+                detail: format!("`{raw}` is not a page number: pages are numbered from 1"),
+            })?;
+        let (kind, file) = unit_kind(inv, store, u, r).await?;
+        if kind != SourceKind::MdbookChapter {
+            return Err(Error::NotFound(format!(
+                "unit `{u}` at release `{r}` is a {} and has no pages: ask for its forms",
+                kind.as_str()
+            )));
+        }
+        if n == 1 {
+            return Err(Error::NotFound(format!(
+                "the first page of unit `{u}` at release `{r}` is its page form: ask for {}",
+                page_iri(u, r, 1)
+            )));
+        }
+        let pages = file.pages();
+        let Some((_, path, _)) = pages.iter().find(|(number, _, _)| *number == n) else {
+            return Err(Error::NotFound(format!(
+                "unit `{u}` at release `{r}` has {} page{}, so there is no page {n}",
+                pages.len(),
+                if pages.len() == 1 { "" } else { "s" }
+            )));
+        };
+        let path = path.ok_or_else(|| malformed("unit.toml", "a part names no usable page"))?;
+        let body = read(inv, store, &format!("{r}/unit/{u}/{path}")).await?;
+        Ok(Representation::new(
+            ReprType::new("text/html").with_param("charset", "utf-8"),
+            body.into_bytes(),
+        )
+        .cacheable())
+    })
+}
+
 fn section_iri(u: &str, r: &str, a: &str) -> String {
     format!("urn:iki:learn:section:unit:name:{u}:release:id:{r}:anchor:name:{a}")
 }
@@ -739,7 +859,7 @@ fn section<'a>(
             "level": s.level,
             "heading": s.heading,
             "source": s.source,
-            "html": format!("{}:form:name:page#{a}", unit_iri(u, r)),
+            "html": format!("{}#{a}", page_iri(u, r, s.part.unwrap_or(1))),
         })))
     })
 }

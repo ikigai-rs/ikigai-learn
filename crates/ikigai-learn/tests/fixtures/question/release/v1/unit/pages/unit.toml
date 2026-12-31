@@ -1,0 +1,11 @@
+kind = "mdbook-chapter"
+mdbook = "0.5.4"
+theme = "base"
+chapter = "practice/recall.md"
+page = "page/practice/recall.html"
+
+[[part]]
+number = 2
+chapter = "practice/retrieval.md"
+page = "part/2/practice/retrieval.html"
+from = "spacing-it-out"
