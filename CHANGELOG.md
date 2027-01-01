@@ -2,6 +2,16 @@
 
 ## 0.2.2 (unreleased)
 
+- Ledger #4468: new `crates/mdbook-ikigai-card`, an mdBook preprocessor (`publish = false`)
+  that adds each question directive's card after the directive, which it keeps, using the
+  library's own parser and `Question::card()`. The card is a `<section>` labeled by the card's
+  label, with the options as a list, no inputs and no script, in mdBook's theme colors; its
+  text is escaped for HTML and Markdown. A directive in a fenced example gives no card; a
+  malformed one stops the build with the contract's sentence, the file and the line. Every
+  card vector is a test, and mdBook tests show the lift reads the same questions with the card
+  and without it and that `mdbook test` passes on the sample chapter with cards. The release
+  builder does not turn it on (the README says why); a book without it builds as before.
+
 - Ledger #4461: the release builder replays every runnable code block of every unit against
   the pinned `ikigai` 0.8.2, and refuses the release on a difference
   (`tools/runnable.py`). A transcript (a `text` fence of `ikigai> ` lines and what each

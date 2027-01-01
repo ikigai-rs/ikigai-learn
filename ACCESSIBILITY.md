@@ -54,8 +54,18 @@ and this file will say what has not been tested.
   plain words in reading order (label with an exercise's minutes, the prediction before the
   task, the prompt, options as `a. …`), pinned by `docs/card-vectors.json`, including text
   outside ASCII; no meaning rests on layout or color. A card's text is plain text, and a
-  renderer must escape it. No renderer shows a card yet; the plugin items will, and no screen
-  reader has been run on one.
+  renderer must escape it. The mdBook preprocessor (below) shows one; no screen reader has been
+  run on it.
+- **The mdBook card** (`crates/mdbook-ikigai-card`, ledger #4468): after each directive, a
+  `<section>` region labeled by the card's label (`aria-label`), the prediction and the
+  prompt as paragraphs, a choice's options as an `<ol role="list">` whose items read `a. …`,
+  no inputs and no script. Every part is escaped for HTML and Markdown, so a prompt shows the
+  characters its author wrote (`docs/card-vectors.json`, `tests/vectors.rs`,
+  `tests/mdbook.rs`). Text is mdBook's `--fg` on `--quote-bg` with a `--quote-border` edge;
+  in mdBook 0.5.4's themes that text is 19.34:1 (light), 8.50:1 (rust), 5.79:1 (coal),
+  7.94:1 (navy) and 8.53:1 (ayu), each above AA's 4.5:1. The border carries no meaning. Its
+  terminal refusal is one line, `mdbook-ikigai-card: FILE, line N: SENTENCE`, with the
+  directive contract's sentence, never the line's text.
 - **The release refusals** (`crates/ikigai-learn/src/release.rs`): one sentence each, naming what
   was wrong and what to do, for a scope that is not one or is never released, an expiry that is
   not a UTC date-time or has passed, a release to the learner themselves, a caller who is not the
@@ -304,6 +314,11 @@ which no one has evaluated.
 | Part line and previous and next links, sample `review` unit (ledger #5364) | Pass | 2026-12-30, Playwright 1.64.0 with Chromium 156.0.8078.4 (Deno), both pages over HTTP at 320 CSS px, scripts on and off: each page showed "Part 1 of 2" or "Part 2 of 2"; Tab reached the next (3 presses) or previous (6 presses) link and Enter opened the other page; no horizontal overflow, failed responses or off-site requests. `tools/test_chapter_ranges.py` and `crates/ikigai-learn/tests/course.rs` pin the markup. |
 | Sample `review` pages checked with axe-core | Pass | axe-core 4.13.0 in the same run, WCAG 2.0, 2.1 and 2.2 A and AA tags plus best practices: 34 rules passed on page 1 and 35 on page 2, zero violations and zero incomplete results on each. |
 | Part line and links read by a screen reader | Blocked | No screen-reader session was run. The browser run read the links' text, not what a screen reader announces. |
+| mdBook card: escaping, region, list, no inputs or script (ledger #4468) | Pass | `cargo test -p mdbook-ikigai-card`: every `docs/card-vectors.json` vector, a prompt with `<b>`, `*`, `_`, a backtick and a pipe through mdBook 0.5.4, and the refusal line |
+| mdBook card text contrast in mdBook's five themes | Pass | `--fg` on `--quote-bg`, computed by the WCAG formula from mdBook 0.5.4's `css/variables.css`: light 19.34:1, rust 8.50:1, coal 5.79:1, navy 7.94:1, ayu 8.53:1 |
+| mdBook card checked by an automated engine | Pass | 2027-01-01, axe-core 4.10.3 in jsdom 26.1.0 (Deno 2.9.7), WCAG 2.0, 2.1 and 2.2 A and AA tags, `color-contrast` off: the sample chapter built by mdBook 0.5.4 with the cards, 28 rules passed, zero violations; one incomplete (`aria-valid-attr-value` on mdBook's own theme toggle and search bar), the same as without the cards |
+| mdBook card in a browser (keyboard, reflow at 320 CSS px) | Blocked | No browser run was made for this change. |
+| mdBook card read by a screen reader | Blocked | No screen-reader session was run. |
 | Unit forms (Lectern decks) checked in a browser and by an automated engine | Blocked | the sample's deck forms exist but have not been checked in a browser |
 | Unit forms read by a screen reader | Blocked | no screen-reader session has been run |
 
