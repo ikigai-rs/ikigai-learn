@@ -57,7 +57,7 @@ and this file will say what has not been tested.
   renderer must escape it. The mdBook preprocessor (below) shows one; no screen reader has been
   run on it.
 - **The mdBook card** (`crates/mdbook-ikigai-card`, ledger #4468): after each directive, a
-  `<section>` region labeled by the card's label (`aria-labelledby`), the prediction and the
+  `<section>` region labeled by the card's label (`aria-label`), the prediction and the
   prompt as paragraphs, a choice's options as an `<ol role="list">` whose items read `a. …`,
   no inputs and no script. Every part is escaped for HTML and Markdown, so a prompt shows the
   characters its author wrote (`docs/card-vectors.json`, `tests/vectors.rs`,

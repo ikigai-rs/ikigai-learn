@@ -686,6 +686,15 @@ def check_book(unit, spec, course_dir, where, read_toml):
             "CDN, and a release must be self-contained: set mathjax-support = false under "
             "[output.html] in its book.toml, or write the math another way."
         )
+    # The built check would match a key in a card's own words, and a course view would show the
+    # card beside the answer form (the README's "The mdBook card preprocessor").
+    if "ikigai-card" in config.get("preprocessor", {}):
+        raise Refusal(
+            f"The unit {unit!r} is in a book that turns on the question card preprocessor, "
+            "which a release does not use yet: remove [preprocessor.ikigai-card] from its "
+            "book.toml, and to see the cards run mdBook with "
+            "MDBOOK_PREPROCESSOR__IKIGAI_CARD__COMMAND=mdbook-ikigai-card set."
+        )
     for key in ("additional-js", "additional-css"):
         for item in html_out.get(key, []) or []:
             if is_url(item):

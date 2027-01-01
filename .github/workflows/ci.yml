@@ -24,6 +24,8 @@ jobs:
         with: { python-version: '3.12' }
       - name: install Lectern at the pinned commit, dependencies from the hash-locked file
         run: PYTHON=python tools/install_lectern.sh "$RUNNER_TEMP/lectern"
+      - name: the question card, in a book mdBook builds
+        run: MDBOOK="$RUNNER_TEMP/lectern/bin/mdbook" cargo test -p mdbook-ikigai-card --test mdbook
       - name: the builder's refusals, word for word
         run: '"$RUNNER_TEMP/lectern/bin/python" tools/test_build_release.py'
       - name: build the sample release twice; both must equal sample/release byte for byte

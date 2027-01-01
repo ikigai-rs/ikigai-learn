@@ -14,7 +14,7 @@
 //! character references too, so a prompt shows exactly the characters its author wrote. The
 //! card is one HTML block with no blank line in it, which CommonMark passes through whole.
 //!
-//! **Markup**: a `<section>` region labeled (`aria-labelledby`) by the card's label, the
+//! **Markup**: a `<section>` region labeled (`aria-label`) by the card's label, the
 //! prediction and prompt as paragraphs, a choice's options as a real `<ol>` list, no inputs
 //! and no script. Colors are mdBook's own theme variables (`--fg` on `--quote-bg`, with a
 //! `--quote-border` edge), so each of mdBook's themes colors it.
@@ -74,13 +74,14 @@ pub fn escape(text: &str) -> String {
 pub fn card_html(q: &Question) -> String {
     let card = q.card();
     let text = |k: &str| card[k].as_str().unwrap_or_default().to_string();
-    let label_id = format!("ikigai-card-{}", escape(&q.id));
+    let label = escape(&text("label"));
+    // The label is an attribute and never an id: mdBook's print page holds every chapter, and
+    // a question's id is its own only within one.
     let mut html = format!(
-        "<section class=\"ikigai-card\" aria-labelledby=\"{label_id}\" style=\"color: var(--fg); \
+        "<section class=\"ikigai-card\" aria-label=\"{label}\" style=\"color: var(--fg); \
          background-color: var(--quote-bg); border-inline-start: 4px solid var(--quote-border); \
-         padding: 0.5em 1em; margin: 1em 0;\">\n<p id=\"{label_id}\" \
-         class=\"ikigai-card-label\"><strong>{}</strong></p>\n",
-        escape(&text("label"))
+         padding: 0.5em 1em; margin: 1em 0;\">\n\
+         <p class=\"ikigai-card-label\"><strong>{label}</strong></p>\n"
     );
     if let Some(p) = card["predict"].as_str() {
         html.push_str(&format!(

@@ -193,6 +193,11 @@ chapter_checks = [
      "build_release: The unit 'retrieval' is in a book that enables MathJax, which mdBook loads "
      "from a CDN, and a release must be self-contained: set mathjax-support = false under "
      "[output.html] in its book.toml, or write the math another way."),
+    (edit_book("book.toml", 'src = "src"\n', 'src = "src"\n\n[preprocessor.ikigai-card]\n'), None,
+     "build_release: The unit 'retrieval' is in a book that turns on the question card "
+     "preprocessor, which a release does not use yet: remove [preprocessor.ikigai-card] from "
+     "its book.toml, and to see the cards run mdBook with "
+     "MDBOOK_PREPROCESSOR__IKIGAI_CARD__COMMAND=mdbook-ikigai-card set."),
     (edit_book("book.toml", 'src = "src"\n',
                'src = "src"\n\n[output.html]\nadditional-js = ["https://cdn.example/x.js"]\n'),
      None,

@@ -1,17 +1,20 @@
 //! The sample course's chapter, built by mdBook with the preprocessor and without it.
 //!
-//! These tests run mdBook (`$MDBOOK`, or `mdbook` on the path; the builder pins 0.5.4). Where
-//! no mdBook runs, each test says so on standard error and passes without checking.
+//! These tests run mdBook (`$MDBOOK`, or `mdbook` on the path; the builder pins 0.5.4). With
+//! `MDBOOK` set, as hosted CI sets it, an mdBook that does not run fails them. With neither,
+//! each test says so on standard error and passes without checking.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_mdbook-ikigai-card");
 
 fn mdbook() -> Option<String> {
-    let exe = std::env::var("MDBOOK").unwrap_or_else(|_| "mdbook".into());
+    let asked = std::env::var("MDBOOK").ok();
+    let exe = asked.clone().unwrap_or_else(|| "mdbook".into());
     match Command::new(&exe).arg("--version").output() {
         Ok(o) if o.status.success() => Some(exe),
         _ => {
+            assert!(asked.is_none(), "MDBOOK is {exe:?}, which does not run");
             eprintln!("SKIPPED: no mdBook runs here (set MDBOOK); this test checked nothing");
             None
         }
@@ -126,7 +129,7 @@ fn markdown_in_a_prompt_is_shown_as_written_by_mdbook() {
         String::from_utf8_lossy(&out.stderr)
     );
     let page = page(&dir);
-    let card = &page[page.find("aria-labelledby=\"ikigai-card-marks\"").unwrap()..];
+    let card = &page[page.rfind("<section class=\"ikigai-card\"").unwrap()..];
     let card = &card[..card.find("</section>").unwrap()];
     assert!(!card.contains("<b>") && !card.contains("<em>") && !card.contains("<code>"));
     assert!(!card.contains("<strong>Yes"), "{card}");

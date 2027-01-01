@@ -62,10 +62,11 @@ fn every_card_vector_is_a_card_after_its_directive() {
                     card["text"].as_str().unwrap(),
                     "{name}: the card shows the contract's text"
                 );
-                let label_id = "ikigai-card-";
+                let label = escape(card["label"].as_str().unwrap());
+                assert!(html.contains(&format!("aria-label=\"{label}\"")), "{name}");
                 assert!(
-                    html.contains(&format!("aria-labelledby=\"{label_id}")),
-                    "{name}"
+                    !html.contains(" id="),
+                    "{name}: no id to repeat on a print page"
                 );
                 assert!(
                     !html.contains("<input") && !html.contains("<script"),

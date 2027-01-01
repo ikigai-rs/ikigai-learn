@@ -751,7 +751,15 @@ cargo install --locked --git https://github.com/ikigai-rs/ikigai-learn mdbook-ik
   practice/retrieval.md, line 3: …`). The line counts in the chapter as mdBook hands it over,
   after `{{#include}}` is expanded. It supports the `html` renderer only.
 
-**The release builder does not turn it on yet.** A released chapter's questions are read
+**A release does not use it yet, and the builder refuses a book whose `book.toml` turns it
+on.** To see the cards in a book you also release, leave `book.toml` alone and turn them on
+for one build:
+
+```sh
+MDBOOK_PREPROCESSOR__IKIGAI_CARD__COMMAND=mdbook-ikigai-card mdbook build
+```
+
+A released chapter's questions are read
 from its built page, and two of the builder's checks would misfire on a card. The built
 release check reads a chapter page's `<main>` as a reader meets it, so it would find a key's
 text in the card: a key `5` in "Exercise, about 5 minutes", or a `taught = true` key, which is
