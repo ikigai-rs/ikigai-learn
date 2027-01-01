@@ -1,0 +1,20 @@
+[package]
+name = "mdbook-ikigai-card"
+description = "An mdBook preprocessor that shows each ikigai-learn question directive as a card, after the directive it keeps."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+# A build-time tool like the release builder: installed from this repository, never published.
+publish = false
+
+[dependencies]
+# The directive parser and the card contract: the library's own, never a second copy. The
+# library stays wasm-clean; this binary's dependencies stay out of it.
+ikigai-learn = { path = "../ikigai-learn" }
+serde_json = "1"
+# HTML escaping from its shared home, as the library uses it.
+htmlescape = "0.3"
+
+[dev-dependencies]

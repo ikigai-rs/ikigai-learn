@@ -696,7 +696,7 @@ prediction (`First, predict: …`) before the task, the prompt, and a choice's o
 Markdown: a renderer must escape it** (`<b>` in a prompt is shown as the characters `<b>`).
 `Question::card()` gives the structure and its plain text, and `docs/card-vectors.json` pins
 the vectors (directive in, card out, or the refusal), which the lectern-slides plugin and the
-mdBook preprocessor items pin too:
+mdBook preprocessor (below) pin too:
 
 | Directive | Card text |
 |---|---|
@@ -714,6 +714,54 @@ mdBook preprocessor items pin too:
 The sample course declares a question in each kind of unit, with made-up keys under
 `sample/course/sealed/keys/`, and its first two chapter units are ranges that do not overlap. Its
 third, `review`, lists two ranges from two chapters, each its own page.
+
+### The mdBook card preprocessor
+
+`crates/mdbook-ikigai-card` is an mdBook preprocessor (ledger #4468): mdBook runs it before
+rendering, and it adds each directive's card right after the directive, which it keeps. It
+reads the directives with `ikigai_learn::question::parse` and writes `Question::card()`, so
+it has no parser of its own, and every vector in `docs/card-vectors.json` is one of its tests.
+It is a build-time tool, like the release builder: not published, and none of its
+dependencies reach the library.
+
+Install it from this repository, then turn it on in the book's `book.toml`:
+
+```sh
+cargo install --locked --git https://github.com/ikigai-rs/ikigai-learn mdbook-ikigai-card
+```
+
+```toml
+[preprocessor.ikigai-card]
+# mdBook runs `mdbook-ikigai-card` from the path; `command = "…"` names another binary.
+```
+
+- **The directive stays.** The card is added after the directive's `-->`, never in its place:
+  the release builder and the lift read the directive from the built page, so a page built
+  with the card declares the same questions as one built without it (`tests/mdbook.rs`). A
+  book without the preprocessor builds exactly as before and shows nothing.
+- **The card's text is plain text.** Each part is escaped for HTML, and Markdown's characters
+  are written as character references, so `<b>`, `*`, `_`, a backtick or a pipe in a prompt is
+  shown as written.
+- **Markup.** A `<section>` labeled by the card's label, the prediction and prompt as
+  paragraphs, a choice's options as a list, no inputs and no script. Colors are mdBook's own
+  theme variables (`--fg` on `--quote-bg`); the contrast in each of mdBook's themes is in
+  [ACCESSIBILITY.md](ACCESSIBILITY.md).
+- A directive in a fenced example gives no card. A malformed directive stops the build with
+  the contract's sentence, the chapter's file and the line (`mdbook-ikigai-card:
+  practice/retrieval.md, line 3: …`). The line counts in the chapter as mdBook hands it over,
+  after `{{#include}}` is expanded. It supports the `html` renderer only.
+
+**The release builder does not turn it on yet.** A released chapter's questions are read
+from its built page, and two of the builder's checks would misfire on a card. The built
+release check reads a chapter page's `<main>` as a reader meets it, so it would find a key's
+text in the card: a key `5` in "Exercise, about 5 minutes", or a `taught = true` key, which is
+matched against its own directive only, in the card that repeats that directive's prompt.
+And a course view that shows an answer form for a question would show the card beside the
+form. Turning it on takes the built check skipping the card's own markup (by its
+`ikigai-card` class, as it skips mdBook's `toc.html`) while still matching the rest of the
+page, the lift and the course view agreeing on which one a learner answers in, and the
+committed sample release rebuilt once, with a new release tag, since an existing release is
+never rewritten. A book an author builds with mdBook directly can turn it on today.
 
 ## Hosting teacher profiles
 
