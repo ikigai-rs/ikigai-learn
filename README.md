@@ -80,10 +80,10 @@ Names are singular, the type first, and every partition is by a named key.
 | `https://iriref.org/learn/class/id/{k}` | **Built in the class space.** Persistent alias and canonical link for the class page, routed by the serving host. |
 | `urn:iki:learn:class:course:id:{c}` | **Built.** Offerings of a course across its releases, filtered by the caller's capability. |
 | `urn:iki:learn:class:teacher:id:{t}` | **Built.** Offerings by teacher, filtered by the caller's capability. This composition feeds the teacher page. |
-| `urn:iki:learn:class:id:{k}:session:id:{s}` | **Built.** A session atom the class's teachers write (`urn:cap:learn:class:write:id:{k}`): its kind (`lecture`, `lab`, `review`, `office-hours`), first start as a wall time, duration in minutes, IANA zone, presenter (one of the class's teachers), meeting reference, and an RFC 5545 RRULE with skipped dates (EXDATE), or no rule. A rule meets at most once a day. Readable by whoever can read the class; cacheable. A class has up to 200 sessions; Sink may pass `if-none-match=*` to create only, or omit it to replace; Delete removes one. A session may meet no more than 1,000 times inside the class dates |
+| `urn:iki:learn:class:id:{k}:session:id:{s}` | **Built.** A session atom the class's teachers write (`urn:cap:learn:class:write:id:{k}`): its kind (`lecture`, `lab`, `review`, `office-hours`), first start as a wall time, duration in minutes, IANA zone, presenter (one of the class's teachers), meeting reference, and an RFC 5545 RRULE with skipped dates (EXDATE), or no rule. A rule meets at most once a day. Readable by whoever can read the class; cacheable. A class has up to 200 sessions; Sink may pass `if-none-match=*` to create only, or omit it to replace; Delete removes one and returns its full session name as plain text. Creating a taken ID returns Conflict and deleting a missing ID returns NotFound. A session may meet no more than 1,000 times inside the class dates. |
 | `urn:iki:learn:class:id:{k}:session` | **Built.** JSON array of session IDs in sorted order, readable by anyone who can read the class. It lists `class/{k}/session/*.json` through the kernel; no second index. It is live and uncacheable because the filesystem does not invalidate directory listings when a child is written. |
 | `urn:iki:learn:class:id:{k}:session:id:{s}:date:{d}` | **Built.** The session's occurrence on local date `{d}` (`2026-12-01`) in its zone: start and end as RFC 3339 instants, kind, presenter and meeting. Expanded by the shared recurrence resource `urn:tz:expand` (ikigai-tz), DST-correct, never by a private expansion; NotFound on a date the session does not meet. A composition; cacheable |
-| `urn:iki:learn:class:id:{k}:schedule` | **Built.** Every occurrence of every session of the class within the class's start and end, in order of start; each expanded by `urn:tz:expand`. A composition, live and uncacheable because it reads the session list. If class dates later grow beyond 1,000 meetings for a session, the array retains the other occurrences and appends an object with `session` and `error` naming that session. |
+| `urn:iki:learn:class:id:{k}:schedule` | **Built.** A live JSON object with two arrays, `{"occurrences": [...], "problems": [...]}`. Each meeting in the class dates is expanded by `urn:tz:expand` and ordered by start instant, then session name. Each problem gives the full `session` name and an `error` sentence. Both arrays are present even when empty. |
 | `urn:iki:learn:catalog` | **Built.** Listed classes open at the kernel's current time, read under the caller's capability. |
 | `urn:iki:learn:session:storage:operation:name:{read,write,list}` | **Built.** Kernel storage doors with the same per-class access checks; `session::grants()` supplies their file access. |
 | `urn:iki:learn:class:storage:operation:name:{read,write}` | **Built.** Shared kernel storage doors, keyed by their `id` argument with the same per-class checks as the atom. Individual IDs are not exposed as kernel bindings. |
@@ -125,8 +125,27 @@ storage doors. The filesystem must support atomic `if-none-match=*` for create-o
 (the ikigai-fs wasm backend refuses them). Route all session writes for a shared class directory
 through one mounted session space: its asynchronous lock serializes the 200-session count
 with writes and deletes, but separate mounts or direct file writes do not share that lock.
-The schedule and session list are now live instead of cached, and schedule consumers must
-handle the `session`/`error` object described above when a class's dates grow.
+
+Schedule readers should iterate over `occurrences` for meetings and show `problems` separately.
+A damaged session, an invalid stored rule or a session that exceeds 1,000 meetings after
+the class dates grow gets its own problem. Other sessions still appear. A session deleted
+between listing and reading is skipped. A denied read or unavailable recurrence service
+still stops the schedule.
+
+The session list and schedule stay uncached. The kernel never caches a folder listing,
+and a second index could disagree with the files. The next read picks up creates and deletes.
+On an arm64 Mac, the median of 101 release-mode schedule reads after one warm-up was as follows.
+Each weekly session had three meetings in the class window. The comparison uses the first
+version of this change and the version with separate, directly serialized arrays.
+
+| Weekly sessions | Before | After |
+|---|---:|---:|
+| 3 | 0.267 ms | 0.253 ms |
+| 20 | 0.477 ms | 0.401 ms |
+| 200 | 1.694 ms | 1.233 ms |
+
+Run `cargo test --release --test session repeated_schedule_reads -- --ignored --nocapture`
+to measure the current version locally.
 
 ### Deprecated 0.1.0 names
 

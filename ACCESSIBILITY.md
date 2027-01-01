@@ -194,9 +194,14 @@ and this file will say what has not been tested.
   whose times are RFC 3339 instants with their offset beside the IANA zone name.
   `crates/ikigai-learn/tests/session.rs` checks these refusals by error kind and field.
   New sentences say to use `*` for create-only, limit a class to 200 sessions, and limit a
-  session to 1,000 meetings inside the class dates. The schedule names an overlong session and
-  explains how to shorten it while answering the other sessions. The limit sentences, create-only argument sentence, and the
-  schedule diagnostic are pinned in the session integration tests.
+  session to 1,000 meetings inside the class dates. A taken ID prompts the teacher to
+  choose another ID. A missing session on delete prompts them to check the ID. Delete
+  returns the full session name as plain text on success.
+- **The schedule** always separates meetings in `occurrences` from diagnostics in `problems`.
+  Each problem gives the full session name followed by an error sentence. A damaged
+  session asks for a host repair, an invalid rule or skipped date prompts a correction,
+  and a rule over the limit prompts shorter dates or a shorter rule. Other meetings
+  remain available. The resource descriptions explain both arrays and the delete answer.
 - **A unit's `slides`, `outline` and `transcript` forms** are Lectern's output, served unchanged.
   Their accessibility is Lectern's and the author's; this crate has not evaluated it.
 - **A chapter unit's `page` form** is mdBook 0.5.4's page for the chapter (or its range), with
@@ -293,7 +298,8 @@ which no one has evaluated.
 | Class page structure, terms, labels, and custom refusals | Pass | `cargo test --test class` |
 | Class page checked in a browser and by an automated engine | Pass | HTML fixture from `CLASS_A11Y_FIXTURE=1 cargo test --test class the_page_presents_terms -- --nocapture`. Playwright 1.60.0 with Chromium 159.0.8154.6 verified headings, terms, 320 CSS px reflow, and keyboard scrolling. axe-core 4.11.1 reported 11 passes, zero violations, and zero incomplete results for the selected WCAG A and AA tags. |
 | Class page read by a screen reader | Blocked | No screen-reader session was run. |
-| Session limits and schedule diagnostic | Pass | `cargo test --test session` pins both limit sentences and the schedule diagnostic. |
+| Session edits and limits | Pass | `cargo test --test session` pins the limit and create-only sentences, the taken and missing ID refusals, and the plain-text delete answer. |
+| Schedule problems and output descriptions | Pass | `damaged_sessions_leave_other_meetings_in_the_schedule`, `a_bad_stored_rule_is_a_named_problem`, `meeting_limit_is_checked_on_write_and_reported_after_dates_grow`, and `metadata_describes_schedule_arrays_and_delete_output` in the session integration tests. |
 | Session output read by a screen reader | Blocked | No screen-reader session was run. |
 | Session refusals name the field and the next action | Pass, in part | `cargo test --test session` checks each refusal's kind and field; the sentences themselves are not pinned word for word |
 | Chapter page colors (mapped theme) against WCAG 2.2 AA | Pass, for themes the builder accepts | `tools/test_build_release.py`: the sample's chapter units build under `base` and `signal`; `soft-editorial` is refused at 3.08:1 for links. The gate itself runs on every chapter build. |
@@ -358,6 +364,7 @@ output people read.
 
 ### Change history
 
+- 2027-01-01: document session edit answers and separate schedule problems (ledger #5727).
 - 2026-12-30: chapter units of up to three pages: the part line, previous and next links, the
   range refusals, and browser and axe-core checks of the sample `review` unit.
 - 2026-12-30: unresolved chapter links, book settings and browser checks of chapter link spellings.

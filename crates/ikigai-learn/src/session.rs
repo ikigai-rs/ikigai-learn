@@ -88,7 +88,7 @@ pub fn list_name(class_id: &str) -> String {
     format!("{}:session", class::name(class_id))
 }
 
-/// Every occurrence of every session of a class, in order.
+/// The class's occurrences in time order and any problems with individual sessions.
 pub fn schedule_name(class_id: &str) -> String {
     format!("{}:schedule", class::name(class_id))
 }
@@ -384,7 +384,14 @@ async fn save(inv: &Invocation<'_>, class_id: &str, id: &str) -> Result<Represen
     if create {
         request = request.with_arg("if-none-match", ArgRef::Inline(b"*".to_vec()));
     }
-    inv.issue_granted(request).await?;
+    inv.issue_granted(request)
+        .await
+        .map_err(|error| match error {
+            Error::Conflict(_) if create => {
+                Error::Conflict("This session ID is in use. Choose another ID.".into())
+            }
+            other => other,
+        })?;
     json(&Atom {
         id: name(class_id, id),
         class: class::name(class_id),
@@ -544,33 +551,63 @@ async fn occurrence_on(inv: &Invocation<'_>) -> Result<Representation> {
     Ok(json(&occurrence(class_id, id, &session, start)?)?.cacheable())
 }
 
+#[derive(Serialize)]
+struct Schedule<'a> {
+    occurrences: Vec<Occurrence<'a>>,
+    problems: Vec<Problem>,
+}
+
+#[derive(Serialize)]
+struct Problem {
+    session: String,
+    error: String,
+}
+
 async fn schedule(inv: &Invocation<'_>) -> Result<Representation> {
     if inv.request.verb != Verb::Source {
         return Err(unsupported(inv));
     }
     let class_id = inv.bindings.get("class").unwrap_or_default();
     let class = class_atom(inv, class_id).await?;
-    let from = class["start"].as_str().ok_or_else(corrupt)?.to_owned();
-    let until = class["end"].as_str().ok_or_else(corrupt)?.to_owned();
+    let from = class["start"].as_str().ok_or_else(corrupt)?;
+    let until = class["end"].as_str().ok_or_else(corrupt)?;
     let listing = inv.source(&iri(list_name(class_id))?).await?;
     let ids: Vec<String> = serde_json::from_slice(&listing.bytes).map_err(|_| corrupt())?;
     let mut sessions = Vec::new();
+    let mut problems = Vec::new();
     for id in &ids {
         match source_session(inv, class_id, id).await {
             Ok(session) => sessions.push((id.as_str(), session)),
+            // A concurrent delete can leave a name in the listing. Only the session
+            // reader's own damage diagnostic is recoverable among endpoint failures.
             Err(Error::NotFound(_)) => continue,
+            Err(Error::Endpoint(error)) if error == CORRUPT => problems.push(Problem {
+                session: name(class_id, id),
+                error,
+            }),
             Err(error) => return Err(error),
         }
     }
     let mut rows = Vec::new();
-    let mut problems = Vec::new();
     for (id, session) in &sessions {
-        let starts = match expand(inv, session, &from, &until).await {
-            Err(Error::InvalidArgument { name: field, .. }) if field == "until" => {
-                problems.push(serde_json::json!({"session": name(class_id, id), "error": "This session's rule has more than 1,000 meetings within the class dates; shorten the rule or class dates."}));
+        let starts = match expand(inv, session, from, until).await {
+            Ok(starts) => starts,
+            Err(Error::InvalidArgument {
+                name: field,
+                detail,
+            }) => {
+                let error = match field.as_str() {
+                    "until" => "This session's rule has more than 1,000 meetings within the class dates; shorten the rule or class dates.".into(),
+                    "rule" | "exdates" => detail,
+                    _ => return Err(Error::InvalidArgument { name: field, detail }),
+                };
+                problems.push(Problem {
+                    session: name(class_id, id),
+                    error,
+                });
                 continue;
             }
-            other => other?,
+            Err(error) => return Err(error),
         };
         for start in starts {
             let row = occurrence(class_id, id, session, start)?;
@@ -580,14 +617,11 @@ async fn schedule(inv: &Invocation<'_>) -> Result<Representation> {
         }
     }
     rows.sort_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.session.cmp(&y.session)));
-    let rows: Vec<Occurrence<'_>> = rows.into_iter().map(|(_, row)| row).collect();
-    let mut answer = serde_json::to_value(&rows)
-        .map_err(|_| corrupt())?
-        .as_array()
-        .cloned()
-        .ok_or_else(corrupt)?;
-    answer.extend(problems);
-    Ok(json(&answer)?.cacheable())
+    problems.sort_unstable_by(|a, b| a.session.cmp(&b.session));
+    json(&Schedule {
+        occurrences: rows.into_iter().map(|(_, row)| row).collect(),
+        problems,
+    })
 }
 
 fn description(id: &str, title: &str) -> Description {
@@ -625,7 +659,8 @@ fn editing() -> ActionSpec {
 
 fn deleting() -> ActionSpec {
     ActionSpec::new(Verb::Delete)
-        .summary("Delete the session under its class's exact teacher permission.")
+        .summary("Delete the session under its class's exact teacher permission and return its name as plain text.")
+        .output("text/plain")
         .requires(WRITE_FAMILY)
         .fails(FailureClass::Permanent)
         .fails(FailureClass::Unknown)
@@ -635,8 +670,8 @@ fn template(shape: &str) -> UriTemplate {
     UriTemplate::parse(shape).expect("session resource template")
 }
 
-/// Mount the session doors, occurrences and schedules for provisioned `(class, session)`
-/// pairs. Install the [grants], and mount this space before [`class::space`] so the class
+/// Each legacy `(class, session)` pair serves every session of its class, including new IDs.
+/// Install the [grants], and mount this space before [`class::space`] so the class
 /// template does not answer a session's longer address. The host also mounts the shared
 /// recurrence resource, `urn:tz:expand` (`ikigai_tz::space`).
 pub fn space<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<EndpointSpace> {
@@ -702,6 +737,16 @@ fn mount_classes(classes: Classes) -> Result<EndpointSpace> {
                     iri(format!("urn:file:{}", path(class_id, id)))?,
                 ))
                 .await
+                .map_err(|error| match error {
+                    Error::NotFound(_) => {
+                        Error::NotFound("There is no such session. Check the session ID.".into())
+                    }
+                    other => other,
+                })?;
+                Ok(Representation::new(
+                    ReprType::new("text/plain").with_param("charset", "utf-8"),
+                    name(class_id, id).into_bytes(),
+                ))
             } else {
                 save(inv, class_id, id).await
             }
@@ -765,6 +810,7 @@ fn mount_classes(classes: Classes) -> Result<EndpointSpace> {
     let schedule_door = AsyncFnEndpoint::new("learn-class-schedule", |inv| Box::pin(schedule(inv)))
         .with_description(
             description("learn-class-schedule", "Class schedule")
+                .summary("The schedule always includes an occurrences array of meetings in start order and a problems array with a session name and error for each problem.")
                 .input(string_arg("class", "The class ID.").binding()),
         );
     Ok(EndpointSpace::new()
