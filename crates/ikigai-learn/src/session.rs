@@ -8,6 +8,7 @@
 //! rule. A session without a rule is expanded as a rule with one occurrence, so it is placed by
 //! the same resource. Occurrences and the schedule are compositions, never stored.
 
+use futures::lock::Mutex;
 use std::{collections::BTreeSet, sync::Arc};
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime};
@@ -22,6 +23,7 @@ use crate::{class, release::is_segment};
 
 const JSON: &str = "application/json";
 const STORE_READ: &str = "urn:iki:learn:session:storage:operation:name:read";
+const STORE_LIST: &str = "urn:iki:learn:session:storage:operation:name:list";
 const STORE_WRITE: &str = "urn:iki:learn:session:storage:operation:name:write";
 /// The shared recurrence resource every occurrence is expanded through.
 pub const EXPAND: &str = "urn:tz:expand";
@@ -81,7 +83,12 @@ pub fn occurrence_name(class_id: &str, id: &str, date: &str) -> String {
     format!("{}:date:{date}", name(class_id, id))
 }
 
-/// Every occurrence of every session of a class, in order.
+/// The IDs of a class's sessions, in stable order.
+pub fn list_name(class_id: &str) -> String {
+    format!("{}:session", class::name(class_id))
+}
+
+/// The class's occurrences in time order and any problems with individual sessions.
 pub fn schedule_name(class_id: &str) -> String {
     format!("{}:schedule", class::name(class_id))
 }
@@ -93,15 +100,23 @@ pub fn path(class_id: &str, id: &str) -> String {
 
 /// The storage doors' delegations, installed with `Kernel::with_grants` beside [space]. As
 /// with [`class::grants`], each covers the whole class directory, never one file per ID.
-pub fn grants() -> [(String, Vec<String>); 2] {
+pub fn grants() -> [(String, Vec<String>); 3] {
     [
         (
             STORE_READ.into(),
             vec![format!("urn:cap:fs:read:{STORE_DIR}")],
         ),
         (
+            STORE_LIST.into(),
+            vec![format!("urn:cap:fs:read:{STORE_DIR}")],
+        ),
+        (
             STORE_WRITE.into(),
-            vec![format!("urn:cap:fs:write:{STORE_DIR}")],
+            vec![
+                format!("urn:cap:fs:write:{STORE_DIR}"),
+                format!("urn:cap:fs:delete:{STORE_DIR}"),
+                format!("urn:cap:fs:read:{STORE_DIR}"),
+            ],
         ),
     ]
 }
@@ -344,11 +359,39 @@ async fn save(inv: &Invocation<'_>, class_id: &str, id: &str) -> Result<Represen
     let first = wall_time(&session.start).ok_or_else(corrupt)?;
     let day = |t: NaiveDateTime| t.format("%Y-%m-%dT%H:%M:%S").to_string();
     expand(inv, &session, &day(first), &day(first + Duration::days(1))).await?;
-    inv.issue_granted(
-        Request::new(Verb::Sink, iri(format!("urn:file:{}", path(class_id, id)))?)
-            .with_arg("content", ArgRef::Inline(json(&session)?.bytes)),
-    )
-    .await?;
+    let from = class["start"].as_str().ok_or_else(corrupt)?;
+    let until = class["end"].as_str().ok_or_else(corrupt)?;
+    expand(inv, &session, from, until).await.map_err(|e| match e {
+        Error::InvalidArgument { name, .. } if name == "until" => invalid("rule", "A session's rule may have at most 1,000 meetings within the class dates; shorten the rule or class dates."),
+        other => other,
+    })?;
+    let create = inv.request.args.contains_key("if-none-match");
+    if create && inv.inline_str("if-none-match")? != "*" {
+        return Err(invalid(
+            "if-none-match",
+            "Use * to create a session only when its ID is available.",
+        ));
+    }
+    let ids = list_files(inv, class_id).await?;
+    if !ids.iter().any(|existing| existing == id) && ids.len() >= 200 {
+        return Err(invalid(
+            "content",
+            "A class may have at most 200 sessions; delete a session before adding another.",
+        ));
+    }
+    let mut request = Request::new(Verb::Sink, iri(format!("urn:file:{}", path(class_id, id)))?)
+        .with_arg("content", ArgRef::Inline(json(&session)?.bytes));
+    if create {
+        request = request.with_arg("if-none-match", ArgRef::Inline(b"*".to_vec()));
+    }
+    inv.issue_granted(request)
+        .await
+        .map_err(|error| match error {
+            Error::Conflict(_) if create => {
+                Error::Conflict("This session ID is in use. Choose another ID.".into())
+            }
+            other => other,
+        })?;
     json(&Atom {
         id: name(class_id, id),
         class: class::name(class_id),
@@ -391,7 +434,7 @@ fn unsupported(inv: &Invocation<'_>) -> Error {
     }
 }
 
-type Pairs = Arc<BTreeSet<(String, String)>>;
+type Classes = Arc<BTreeSet<String>>;
 
 fn arg<'a>(inv: &'a Invocation<'_>, name: &str) -> Result<&'a str> {
     let value = std::str::from_utf8(inv.inline_arg(name)?).map_err(|_| invalid(name, BAD_ID))?;
@@ -402,13 +445,13 @@ fn arg<'a>(inv: &'a Invocation<'_>, name: &str) -> Result<&'a str> {
     }
 }
 
-fn provisioned<'a>(inv: &'a Invocation<'_>, pairs: &Pairs) -> Result<(&'a str, &'a str)> {
+fn provisioned<'a>(inv: &'a Invocation<'_>, classes: &Classes) -> Result<(&'a str, &'a str)> {
     let class_id = arg(inv, "class")?;
     let id = arg(inv, "id")?;
-    if inv.request.verb == Verb::Sink {
+    if matches!(inv.request.verb, Verb::Sink | Verb::Delete) {
         require_writer(inv, class_id)?;
     }
-    if !pairs.contains(&(class_id.to_owned(), id.to_owned())) {
+    if !classes.contains(class_id) {
         return Err(Error::NotFound(MISSING.into()));
     }
     Ok((class_id, id))
@@ -431,6 +474,10 @@ async fn forward(inv: &Invocation<'_>) -> Result<Representation> {
             require_writer(inv, class_id)?;
             (STORE_WRITE, Some(inv.inline_arg("content")?))
         }
+        Verb::Delete => {
+            require_writer(inv, class_id)?;
+            (STORE_WRITE, None)
+        }
         _ => return Err(unsupported(inv)),
     };
     let mut request = Request::new(inv.request.verb, iri(target.into())?)
@@ -439,7 +486,47 @@ async fn forward(inv: &Invocation<'_>) -> Result<Representation> {
     if let Some(content) = content {
         request = request.with_arg("content", ArgRef::Inline(content.to_vec()));
     }
+    if inv.request.args.contains_key("if-none-match") {
+        request = request.with_arg(
+            "if-none-match",
+            ArgRef::Inline(inv.inline_arg("if-none-match")?.to_vec()),
+        );
+    }
     inv.issue(request).await
+}
+
+async fn list_files(inv: &Invocation<'_>, class_id: &str) -> Result<Vec<String>> {
+    let dir = iri(format!("urn:file:class/{class_id}/session"))?;
+    let rep = match inv.source_granted(&dir).await {
+        Ok(rep) => rep,
+        Err(Error::NotFound(_)) => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let listing = std::str::from_utf8(&rep.bytes).map_err(|_| corrupt())?;
+    let mut ids: Vec<String> = listing
+        .lines()
+        .filter_map(|line| line.strip_suffix(".json"))
+        .filter(|id| is_segment(id))
+        .map(str::to_owned)
+        .collect();
+    ids.sort_unstable();
+    Ok(ids)
+}
+
+async fn list(inv: &Invocation<'_>) -> Result<Representation> {
+    if inv.request.verb != Verb::Source {
+        return Err(unsupported(inv));
+    }
+    let class_id = inv.bindings.get("class").unwrap_or_default();
+    if !is_segment(class_id) {
+        return Err(invalid("class", BAD_ID));
+    }
+    class_atom(inv, class_id).await?;
+    inv.issue(
+        Request::new(Verb::Source, iri(STORE_LIST.into())?)
+            .with_arg("class", ArgRef::Inline(class_id.as_bytes().to_vec())),
+    )
+    .await
 }
 
 async fn occurrence_on(inv: &Invocation<'_>) -> Result<Representation> {
@@ -464,28 +551,65 @@ async fn occurrence_on(inv: &Invocation<'_>) -> Result<Representation> {
     Ok(json(&occurrence(class_id, id, &session, start)?)?.cacheable())
 }
 
-async fn schedule(inv: &Invocation<'_>, pairs: &Pairs) -> Result<Representation> {
+#[derive(Serialize)]
+struct Schedule<'a> {
+    occurrences: Vec<Occurrence<'a>>,
+    problems: Vec<Problem>,
+}
+
+#[derive(Serialize)]
+struct Problem {
+    session: String,
+    error: String,
+}
+
+async fn schedule(inv: &Invocation<'_>) -> Result<Representation> {
     if inv.request.verb != Verb::Source {
         return Err(unsupported(inv));
     }
     let class_id = inv.bindings.get("class").unwrap_or_default();
     let class = class_atom(inv, class_id).await?;
-    let from = class["start"].as_str().ok_or_else(corrupt)?.to_owned();
-    let until = class["end"].as_str().ok_or_else(corrupt)?.to_owned();
+    let from = class["start"].as_str().ok_or_else(corrupt)?;
+    let until = class["end"].as_str().ok_or_else(corrupt)?;
+    let listing = inv.source(&iri(list_name(class_id))?).await?;
+    let ids: Vec<String> = serde_json::from_slice(&listing.bytes).map_err(|_| corrupt())?;
     let mut sessions = Vec::new();
-    for (owner, id) in pairs.iter() {
-        if owner != class_id {
-            continue;
-        }
+    let mut problems = Vec::new();
+    for id in &ids {
         match source_session(inv, class_id, id).await {
             Ok(session) => sessions.push((id.as_str(), session)),
+            // A concurrent delete can leave a name in the listing. Only the session
+            // reader's own damage diagnostic is recoverable among endpoint failures.
             Err(Error::NotFound(_)) => continue,
+            Err(Error::Endpoint(error)) if error == CORRUPT => problems.push(Problem {
+                session: name(class_id, id),
+                error,
+            }),
             Err(error) => return Err(error),
         }
     }
     let mut rows = Vec::new();
     for (id, session) in &sessions {
-        for start in expand(inv, session, &from, &until).await? {
+        let starts = match expand(inv, session, from, until).await {
+            Ok(starts) => starts,
+            Err(Error::InvalidArgument {
+                name: field,
+                detail,
+            }) => {
+                let error = match field.as_str() {
+                    "until" => "This session's rule has more than 1,000 meetings within the class dates; shorten the rule or class dates.".into(),
+                    "rule" | "exdates" => detail,
+                    _ => return Err(Error::InvalidArgument { name: field, detail }),
+                };
+                problems.push(Problem {
+                    session: name(class_id, id),
+                    error,
+                });
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        for start in starts {
             let row = occurrence(class_id, id, session, start)?;
             let instant = DateTime::parse_from_rfc3339(&row.start)
                 .map_err(|_| Error::Endpoint(BAD_EXPANSION.into()))?;
@@ -493,8 +617,11 @@ async fn schedule(inv: &Invocation<'_>, pairs: &Pairs) -> Result<Representation>
         }
     }
     rows.sort_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.session.cmp(&y.session)));
-    let rows: Vec<Occurrence<'_>> = rows.into_iter().map(|(_, row)| row).collect();
-    Ok(json(&rows)?.cacheable())
+    problems.sort_unstable_by(|a, b| a.session.cmp(&b.session));
+    json(&Schedule {
+        occurrences: rows.into_iter().map(|(_, row)| row).collect(),
+        problems,
+    })
 }
 
 fn description(id: &str, title: &str) -> Description {
@@ -515,10 +642,26 @@ fn string_arg(name: &str, summary: &str) -> ArgSpec {
 
 fn editing() -> ActionSpec {
     ActionSpec::new(Verb::Sink)
-        .summary("Replace the session under its class's exact teacher permission.")
+        .summary("Create or replace the session under its class's exact teacher permission.")
         .requires(WRITE_FAMILY)
         .input(string_arg("content", "The session fields as JSON."))
+        .input(
+            string_arg(
+                "if-none-match",
+                "Use * to create only if the ID is available.",
+            )
+            .optional(),
+        )
         .output(JSON)
+        .fails(FailureClass::Permanent)
+        .fails(FailureClass::Unknown)
+}
+
+fn deleting() -> ActionSpec {
+    ActionSpec::new(Verb::Delete)
+        .summary("Delete the session under its class's exact teacher permission and return its name as plain text.")
+        .output("text/plain")
+        .requires(WRITE_FAMILY)
         .fails(FailureClass::Permanent)
         .fails(FailureClass::Unknown)
 }
@@ -527,8 +670,8 @@ fn template(shape: &str) -> UriTemplate {
     UriTemplate::parse(shape).expect("session resource template")
 }
 
-/// Mount the session doors, occurrences and schedules for provisioned `(class, session)`
-/// pairs. Install the [grants], and mount this space before [`class::space`] so the class
+/// Each legacy `(class, session)` pair serves every session of its class, including new IDs.
+/// Install the [grants], and mount this space before [`class::space`] so the class
 /// template does not answer a session's longer address. The host also mounts the shared
 /// recurrence resource, `urn:tz:expand` (`ikigai_tz::space`).
 pub fn space<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<EndpointSpace> {
@@ -539,21 +682,37 @@ pub fn space<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<
     if pairs.iter().any(|(k, s)| !is_segment(k) || !is_segment(s)) {
         return Err(invalid("id", BAD_ID));
     }
-    let pairs: Pairs = Arc::new(pairs);
+    let classes = Arc::new(pairs.into_iter().map(|(class, _)| class).collect());
+    mount_classes(classes)
+}
+
+/// Mount sessions for the served class IDs.
+pub fn space_for_classes<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<EndpointSpace> {
+    let ids: BTreeSet<String> = ids.into_iter().map(str::to_owned).collect();
+    if ids.iter().any(|id| !is_segment(id)) {
+        return Err(invalid("class", BAD_ID));
+    }
+    mount_classes(Arc::new(ids))
+}
+
+fn mount_classes(classes: Classes) -> Result<EndpointSpace> {
+    // Serialize the directory count and mutation within this mount. Multiple hosts sharing
+    // a directory must route writes through the same mount to enforce the 200-session cap.
+    let lock = Arc::new(Mutex::new(()));
     let keys = || {
         [
             string_arg("class", "The class ID."),
             string_arg("id", "The session ID."),
         ]
     };
-    let read_pairs = pairs.clone();
+    let read_classes = classes.clone();
     let store_read = AsyncFnEndpoint::new("learn-session-storage-read", move |inv| {
-        let pairs = read_pairs.clone();
+        let classes = read_classes.clone();
         Box::pin(async move {
             if inv.request.verb != Verb::Source {
                 return Err(unsupported(inv));
             }
-            let (class_id, id) = provisioned(inv, &pairs)?;
+            let (class_id, id) = provisioned(inv, &classes)?;
             read(inv, class_id, id).await
         })
     })
@@ -561,22 +720,44 @@ pub fn space<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<
         description("learn-session-storage-read", "Read session storage"),
         Description::input,
     ));
-    let write_pairs = pairs.clone();
+    let write_classes = classes.clone();
     let store_write = AsyncFnEndpoint::new("learn-session-storage-write", move |inv| {
-        let pairs = write_pairs.clone();
+        let classes = write_classes.clone();
+        let lock = lock.clone();
         Box::pin(async move {
-            if inv.request.verb != Verb::Sink {
+            if !matches!(inv.request.verb, Verb::Sink | Verb::Delete) {
                 return Err(unsupported(inv));
             }
-            let (class_id, id) = provisioned(inv, &pairs)?;
-            save(inv, class_id, id).await
+            let (class_id, id) = provisioned(inv, &classes)?;
+            let _guard = lock.lock().await;
+            if inv.request.verb == Verb::Delete {
+                class_atom(inv, class_id).await?;
+                inv.issue_granted(Request::new(
+                    Verb::Delete,
+                    iri(format!("urn:file:{}", path(class_id, id)))?,
+                ))
+                .await
+                .map_err(|error| match error {
+                    Error::NotFound(_) => {
+                        Error::NotFound("There is no such session. Check the session ID.".into())
+                    }
+                    other => other,
+                })?;
+                Ok(Representation::new(
+                    ReprType::new("text/plain").with_param("charset", "utf-8"),
+                    name(class_id, id).into_bytes(),
+                ))
+            } else {
+                save(inv, class_id, id).await
+            }
         })
     })
     .with_description(
         Description::new("learn-session-storage-write")
             .title("Write session storage")
             .verb(Verb::Meta)
-            .action(keys().into_iter().fold(editing(), ActionSpec::input)),
+            .action(keys().into_iter().fold(editing(), ActionSpec::input))
+            .action(keys().into_iter().fold(deleting(), ActionSpec::input)),
     );
     let bound = || keys().map(ArgSpec::binding);
     let atom = AsyncFnEndpoint::new("learn-session", |inv| Box::pin(forward(inv)))
@@ -587,7 +768,8 @@ pub fn space<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<
                     description("learn-session", "Class session"),
                     Description::input,
                 )
-                .action(bound().into_iter().fold(editing(), ActionSpec::input)),
+                .action(bound().into_iter().fold(editing(), ActionSpec::input))
+                .action(bound().into_iter().fold(deleting(), ActionSpec::input)),
         );
     let occurrence = AsyncFnEndpoint::new("learn-session-occurrence", |inv| {
         Box::pin(occurrence_on(inv))
@@ -601,17 +783,43 @@ pub fn space<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<
                 Description::input,
             ),
     );
-    let schedule_pairs = pairs;
-    let schedule_door = AsyncFnEndpoint::new("learn-class-schedule", move |inv| {
-        let pairs = schedule_pairs.clone();
-        Box::pin(async move { schedule(inv, &pairs).await })
+    let list_classes = classes;
+    let store_list = AsyncFnEndpoint::new("learn-session-storage-list", move |inv| {
+        let classes = list_classes.clone();
+        Box::pin(async move {
+            if inv.request.verb != Verb::Source {
+                return Err(unsupported(inv));
+            }
+            let id = arg(inv, "class")?;
+            if !classes.contains(id) {
+                return Err(Error::NotFound(MISSING.into()));
+            }
+            class_atom(inv, id).await?;
+            json(&list_files(inv, id).await?)
+        })
     })
     .with_description(
-        description("learn-class-schedule", "Class schedule")
-            .input(string_arg("class", "The class ID.").binding()),
+        description("learn-session-storage-list", "List session storage")
+            .input(string_arg("class", "The class ID.")),
     );
+    let list_door = AsyncFnEndpoint::new("learn-class-sessions", |inv| Box::pin(list(inv)))
+        .with_description(
+            description("learn-class-sessions", "Class session IDs")
+                .input(string_arg("class", "The class ID.").binding()),
+        );
+    let schedule_door = AsyncFnEndpoint::new("learn-class-schedule", |inv| Box::pin(schedule(inv)))
+        .with_description(
+            description("learn-class-schedule", "Class schedule")
+                .summary("The schedule always includes an occurrences array of meetings in start order and a problems array with a session name and error for each problem.")
+                .input(string_arg("class", "The class ID.").binding()),
+        );
     Ok(EndpointSpace::new()
         .bind(Exact::new(STORE_READ), store_read)
+        .bind(Exact::new(STORE_LIST), store_list)
+        .bind(
+            template("urn:iki:learn:class:id:{class}:session"),
+            list_door,
+        )
         .bind(Exact::new(STORE_WRITE), store_write)
         .bind(
             template("urn:iki:learn:class:id:{class}:session:id:{id}:date:{date}"),
