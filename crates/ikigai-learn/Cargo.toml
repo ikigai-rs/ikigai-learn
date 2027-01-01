@@ -30,6 +30,9 @@ toml = { version = "0.8", default-features = false, features = ["parse"] }
 
 # IANA zones, parsed links and HTML escaping use shared implementations.
 chrono-tz = "0.10"
+# Reading a session's wall-time start and adding its length to an occurrence expanded by the
+# shared `urn:tz:expand`; chrono-tz already links it. No clock feature: time comes from the kernel.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 # Keep htmlescape until ikigai-fn has a release on core 0.5. ikigai-fn 0.12.x is on
 # core 0.4 and would link a second core.
 htmlescape = "0.3"
@@ -50,4 +53,6 @@ getrandom04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
 futures = "0.3"
 ikigai-conformance = "0.16.0"
 ikigai-fs = "0.7.0"
+# The shared recurrence resource, `urn:tz:expand`, mounted by the session test host.
+ikigai-tz = "0.8.2"
 ikigai-vocab = "0.5.0"

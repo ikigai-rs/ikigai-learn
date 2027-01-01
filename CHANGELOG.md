@@ -2,6 +2,19 @@
 
 ## 0.2.2 (unreleased)
 
+- Ledger #4530: sessions and the class schedule (`ikigai_learn::session`). A session,
+  `urn:iki:learn:class:id:{k}:session:id:{s}`, is an atom the class's teachers write: kind
+  (`lecture`, `lab`, `review`, `office-hours`), a first start as a wall time, a duration, an
+  IANA zone, a presenter from the class's teachers, a meeting reference, and an RFC 5545 RRULE
+  with skipped dates, or no rule. `…:session:id:{s}:date:{d}` is one occurrence and
+  `urn:iki:learn:class:id:{k}:schedule` every occurrence of every session in the class's
+  window, in order. Every occurrence is expanded by the shared `urn:tz:expand` (ikigai-tz)
+  through the kernel, DST-correct in the session's zone; a session without a rule is expanded
+  as a one-occurrence rule, so nothing here places a wall time itself. A host mounts
+  `session::space` before `class::space` (the class template would otherwise answer the longer
+  addresses), installs `session::grants()`, and mounts `ikigai_tz::space()`. Sessions are
+  stored at `class/{k}/session/{s}.json`; nothing already persisted changes.
+
 - Ledger #4461: the release builder replays every runnable code block of every unit against
   the pinned `ikigai` 0.8.2, and refuses the release on a difference
   (`tools/runnable.py`). A transcript (a `text` fence of `ikigai> ` lines and what each
