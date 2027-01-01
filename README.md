@@ -19,7 +19,7 @@ unit, against the pinned `ikigai`, before a release is written. **Chapter units 
 range of one, built by a pinned mdBook under the course's one Lectern theme and cited by section;
 a chapter unit may list up to three ranges, each its own page (ledger #5364). **Teacher profiles are built**
 (`ikigai_learn::teacher`, ledger #4528). **Class offerings and their listings are built**
-(`ikigai_learn::class`, ledger #4529). **Inline questions and sealed keys are built**
+(`ikigai_learn::class`, ledger #4529). **Sessions and the class schedule are built** (`ikigai_learn::session`, ledger #4530). **Inline questions and sealed keys are built**
 (`ikigai_learn::question`, `ikigai_learn::key`, ledger #4466). Everything else in the map below is the plan,
 tracked as ledger #4142 and its children.
 
@@ -80,6 +80,9 @@ Names are singular, the type first, and every partition is by a named key.
 | `https://iriref.org/learn/class/id/{k}` | **Built in the class space.** Persistent alias and canonical link for the class page, routed by the serving host. |
 | `urn:iki:learn:class:course:id:{c}` | **Built.** Offerings of a course across its releases, filtered by the caller's capability. |
 | `urn:iki:learn:class:teacher:id:{t}` | **Built.** Offerings by teacher, filtered by the caller's capability. This composition feeds the teacher page. |
+| `urn:iki:learn:class:id:{k}:session:id:{s}` | **Built.** A session atom the class's teachers write (`urn:cap:learn:class:write:id:{k}`): its kind (`lecture`, `lab`, `review`, `office-hours`), first start as a wall time, duration in minutes, IANA zone, presenter (one of the class's teachers), meeting reference, and an RFC 5545 RRULE with skipped dates (EXDATE), or no rule. A rule meets at most once a day. Readable by whoever can read the class; cacheable. A class may have several sessions |
+| `urn:iki:learn:class:id:{k}:session:id:{s}:date:{d}` | **Built.** The session's occurrence on local date `{d}` (`2026-12-01`) in its zone: start and end as RFC 3339 instants, kind, presenter and meeting. Expanded by the shared recurrence resource `urn:tz:expand` (ikigai-tz), DST-correct, never by a private expansion; NotFound on a date the session does not meet. A composition; cacheable |
+| `urn:iki:learn:class:id:{k}:schedule` | **Built.** Every occurrence of every session of the class within the class's start and end, in order of start; each expanded by `urn:tz:expand`. A composition; cacheable |
 | `urn:iki:learn:catalog` | **Built.** Listed classes open at the kernel's current time, read under the caller's capability. |
 | `urn:iki:learn:class:storage:operation:name:{read,write}` | **Built.** Shared kernel storage doors, keyed by their `id` argument with the same per-class checks as the atom. Individual IDs are not exposed as kernel bindings. |
 

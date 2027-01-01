@@ -186,6 +186,13 @@ and this file will say what has not been tested.
   missing teacher permission, unsupported operations, malformed or oversized class data,
   a damaged stored class, or an unconfigured catalog clock. `crates/ikigai-learn/tests/class.rs`
   pins the custom sentences and checks the kernel's missing-writer-scope refusal by error kind.
+- **The session refusals** (`crates/ikigai-learn/src/session.rs`) name the next action in
+  words: a malformed start, duration, time zone, presenter, meeting, recurrence rule or skipped
+  date, a rule that meets more than once a day, oversized session data, a missing class teacher
+  permission, an unknown class or session, a date the session does not meet, a malformed date,
+  and a host without the shared recurrence resource. Occurrences and the schedule are JSON
+  whose times are RFC 3339 instants with their offset beside the IANA zone name.
+  `crates/ikigai-learn/tests/session.rs` checks these refusals by error kind and field.
 - **A unit's `slides`, `outline` and `transcript` forms** are Lectern's output, served unchanged.
   Their accessibility is Lectern's and the author's; this crate has not evaluated it.
 - **A chapter unit's `page` form** is mdBook 0.5.4's page for the chapter (or its range), with
@@ -282,6 +289,7 @@ which no one has evaluated.
 | Class page structure, terms, labels, and custom refusals | Pass | `cargo test --test class` |
 | Class page checked in a browser and by an automated engine | Pass | HTML fixture from `CLASS_A11Y_FIXTURE=1 cargo test --test class the_page_presents_terms -- --nocapture`. Playwright 1.60.0 with Chromium 159.0.8154.6 verified headings, terms, 320 CSS px reflow, and keyboard scrolling. axe-core 4.11.1 reported 11 passes, zero violations, and zero incomplete results for the selected WCAG A and AA tags. |
 | Class page read by a screen reader | Blocked | No screen-reader session was run. |
+| Session refusals name the field and the next action | Pass, in part | `cargo test --test session` checks each refusal's kind and field; the sentences themselves are not pinned word for word |
 | Chapter page colors (mapped theme) against WCAG 2.2 AA | Pass, for themes the builder accepts | `tools/test_build_release.py`: the sample's chapter units build under `base` and `signal`; `soft-editorial` is refused at 3.08:1 for links. The gate itself runs on every chapter build. |
 | Chapter page, ikigai Book (dispatcher, 2026-12-27) | Pass | Measured by the dispatcher in Chromium on macOS: ikigai-tutorial's `explore/lab.md` section 2 as a range unit, axe-core 4.10.3: 42 rules passed, 0 violations, 1 incomplete (color contrast, one node); no sideways scrolling at 320 CSS pixels. |
 | Chapter page, sample units, before the sidebar repair | Fail | axe-core 4.10.3 in jsdom 26.1.0 (Node 22.24.0, ikigai-tutorial's `a11y/book-dom.mjs` loader, scripts run, `color-contrast` and `target-size` off as there): `aria-allowed-attr` (critical) on `label#mdbook-sidebar-toggle`; `region` (moderate) on that label and on `.menu-title`. The dispatcher found the same in Chromium. |
@@ -347,6 +355,7 @@ output people read.
 - 2026-12-30: chapter units of up to three pages: the part line, previous and next links, the
   range refusals, and browser and axe-core checks of the sample `review` unit.
 - 2026-12-30: unresolved chapter links, book settings and browser checks of chapter link spellings.
+- 2027-01-01: document the session, occurrence and schedule refusals (ledger #4530).
 - 2026-12-30: published chapter links, accessible descriptions, address refusals and
   browser checks of the earthquake chapter.
 - 2026-12-30: shared chapter assets, asset refusals and checks of the rebuilt sample.
