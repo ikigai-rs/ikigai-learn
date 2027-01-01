@@ -11,6 +11,7 @@ keywords = ["ikigai", "roc", "learning", "courses", "rdf"]
 categories = ["wasm"]
 
 [dependencies]
+futures = "0.3"
 # The released kernel, on the ecosystem's current line: core 0.5 is the line ikigai-fs 0.7.0,
 # ikigai-vocab 0.5 and ikigai-conformance 0.16.0 are on, so a test host links exactly one
 # `ikigai-core`.

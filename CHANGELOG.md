@@ -2,6 +2,12 @@
 
 ## 0.2.2 (unreleased)
 
+- Ledger #5727: teachers can add and delete sessions for served classes; create-only writes
+  use `if-none-match=*`. The sorted session list comes from the class directory, and the live
+  schedule follows it. Session writes enforce 200 sessions per class and 1,000 meetings in
+  its dates; schedules report a session that exceeds the latter after dates grow. See the
+  upgrade section for mounting, the single-writer-mount constraint, and caching changes.
+
 - Ledger #4530: sessions and the class schedule (`ikigai_learn::session`). A session,
   `urn:iki:learn:class:id:{k}:session:id:{s}`, is an atom the class's teachers write: kind
   (`lecture`, `lab`, `review`, `office-hours`), a first start as a wall time, a duration, an

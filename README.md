@@ -80,10 +80,12 @@ Names are singular, the type first, and every partition is by a named key.
 | `https://iriref.org/learn/class/id/{k}` | **Built in the class space.** Persistent alias and canonical link for the class page, routed by the serving host. |
 | `urn:iki:learn:class:course:id:{c}` | **Built.** Offerings of a course across its releases, filtered by the caller's capability. |
 | `urn:iki:learn:class:teacher:id:{t}` | **Built.** Offerings by teacher, filtered by the caller's capability. This composition feeds the teacher page. |
-| `urn:iki:learn:class:id:{k}:session:id:{s}` | **Built.** A session atom the class's teachers write (`urn:cap:learn:class:write:id:{k}`): its kind (`lecture`, `lab`, `review`, `office-hours`), first start as a wall time, duration in minutes, IANA zone, presenter (one of the class's teachers), meeting reference, and an RFC 5545 RRULE with skipped dates (EXDATE), or no rule. A rule meets at most once a day. Readable by whoever can read the class; cacheable. A class may have several sessions |
+| `urn:iki:learn:class:id:{k}:session:id:{s}` | **Built.** A session atom the class's teachers write (`urn:cap:learn:class:write:id:{k}`): its kind (`lecture`, `lab`, `review`, `office-hours`), first start as a wall time, duration in minutes, IANA zone, presenter (one of the class's teachers), meeting reference, and an RFC 5545 RRULE with skipped dates (EXDATE), or no rule. A rule meets at most once a day. Readable by whoever can read the class; cacheable. A class has up to 200 sessions; Sink may pass `if-none-match=*` to create only, or omit it to replace; Delete removes one. A session may meet no more than 1,000 times inside the class dates |
+| `urn:iki:learn:class:id:{k}:session` | **Built.** JSON array of session IDs in sorted order, readable by anyone who can read the class. It lists `class/{k}/session/*.json` through the kernel; no second index. It is live and uncacheable because the filesystem does not invalidate directory listings when a child is written. |
 | `urn:iki:learn:class:id:{k}:session:id:{s}:date:{d}` | **Built.** The session's occurrence on local date `{d}` (`2026-12-01`) in its zone: start and end as RFC 3339 instants, kind, presenter and meeting. Expanded by the shared recurrence resource `urn:tz:expand` (ikigai-tz), DST-correct, never by a private expansion; NotFound on a date the session does not meet. A composition; cacheable |
-| `urn:iki:learn:class:id:{k}:schedule` | **Built.** Every occurrence of every session of the class within the class's start and end, in order of start; each expanded by `urn:tz:expand`. A composition; cacheable |
+| `urn:iki:learn:class:id:{k}:schedule` | **Built.** Every occurrence of every session of the class within the class's start and end, in order of start; each expanded by `urn:tz:expand`. A composition, live and uncacheable because it reads the session list. If class dates later grow beyond 1,000 meetings for a session, the array retains the other occurrences and appends an object with `session` and `error` naming that session. |
 | `urn:iki:learn:catalog` | **Built.** Listed classes open at the kernel's current time, read under the caller's capability. |
+| `urn:iki:learn:session:storage:operation:name:{read,write,list}` | **Built.** Kernel storage doors with the same per-class access checks; `session::grants()` supplies their file access. |
 | `urn:iki:learn:class:storage:operation:name:{read,write}` | **Built.** Shared kernel storage doors, keyed by their `id` argument with the same per-class checks as the atom. Individual IDs are not exposed as kernel bindings. |
 
 ### The learner's space
@@ -111,6 +113,20 @@ Names are singular, the type first, and every partition is by a named key.
 
 The student and certificate resources are planned for the credential work. Their public IRIs
 are the intended persistent identifiers; this repository does not register them.
+
+## Upgrade from older versions
+
+For sessions, mount `session::space_for_classes(["class-id", ...])` before `class::space`,
+install the updated `session::grants()`, and continue mounting `urn:tz:expand`. Existing
+`session::space` calls accepting `(class, session)` pairs still work, but each pair now
+serves every session in that class; a class with no old pair needs `space_for_classes`.
+Session files do not move. The new grant adds file listing and delete access to the session
+storage doors. The filesystem must support atomic `if-none-match=*` for create-only writes
+(the ikigai-fs wasm backend refuses them). Route all session writes for a shared class directory
+through one mounted session space: its asynchronous lock serializes the 200-session count
+with writes and deletes, but separate mounts or direct file writes do not share that lock.
+The schedule and session list are now live instead of cached, and schedule consumers must
+handle the `session`/`error` object described above when a class's dates grow.
 
 ### Deprecated 0.1.0 names
 

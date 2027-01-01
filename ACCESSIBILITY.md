@@ -193,6 +193,10 @@ and this file will say what has not been tested.
   and a host without the shared recurrence resource. Occurrences and the schedule are JSON
   whose times are RFC 3339 instants with their offset beside the IANA zone name.
   `crates/ikigai-learn/tests/session.rs` checks these refusals by error kind and field.
+  New sentences say to use `*` for create-only, limit a class to 200 sessions, and limit a
+  session to 1,000 meetings inside the class dates. The schedule names an overlong session and
+  explains how to shorten it while answering the other sessions. The limit sentences, create-only argument sentence, and the
+  schedule diagnostic are pinned in the session integration tests.
 - **A unit's `slides`, `outline` and `transcript` forms** are Lectern's output, served unchanged.
   Their accessibility is Lectern's and the author's; this crate has not evaluated it.
 - **A chapter unit's `page` form** is mdBook 0.5.4's page for the chapter (or its range), with
@@ -289,6 +293,8 @@ which no one has evaluated.
 | Class page structure, terms, labels, and custom refusals | Pass | `cargo test --test class` |
 | Class page checked in a browser and by an automated engine | Pass | HTML fixture from `CLASS_A11Y_FIXTURE=1 cargo test --test class the_page_presents_terms -- --nocapture`. Playwright 1.60.0 with Chromium 159.0.8154.6 verified headings, terms, 320 CSS px reflow, and keyboard scrolling. axe-core 4.11.1 reported 11 passes, zero violations, and zero incomplete results for the selected WCAG A and AA tags. |
 | Class page read by a screen reader | Blocked | No screen-reader session was run. |
+| Session limits and schedule diagnostic | Pass | `cargo test --test session` pins both limit sentences and the schedule diagnostic. |
+| Session output read by a screen reader | Blocked | No screen-reader session was run. |
 | Session refusals name the field and the next action | Pass, in part | `cargo test --test session` checks each refusal's kind and field; the sentences themselves are not pinned word for word |
 | Chapter page colors (mapped theme) against WCAG 2.2 AA | Pass, for themes the builder accepts | `tools/test_build_release.py`: the sample's chapter units build under `base` and `signal`; `soft-editorial` is refused at 3.08:1 for links. The gate itself runs on every chapter build. |
 | Chapter page, ikigai Book (dispatcher, 2026-12-27) | Pass | Measured by the dispatcher in Chromium on macOS: ikigai-tutorial's `explore/lab.md` section 2 as a range unit, axe-core 4.10.3: 42 rules passed, 0 violations, 1 incomplete (color contrast, one node); no sideways scrolling at 320 CSS pixels. |

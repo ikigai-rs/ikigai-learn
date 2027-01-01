@@ -21,15 +21,7 @@ impl Host {
     fn new() -> Self {
         let root = Scratch::new();
         let space = Arc::new(Fallback::new(vec![
-            Arc::new(
-                session::space([
-                    (CLASS, "lecture"),
-                    (CLASS, "office"),
-                    (CLASS, "unwritten"),
-                    (HIDDEN, "lecture"),
-                ])
-                .unwrap(),
-            ),
+            Arc::new(session::space_for_classes([CLASS, HIDDEN]).unwrap()),
             Arc::new(class::space([CLASS, HIDDEN]).unwrap()),
             Arc::new(ikigai_tz::space()),
             Arc::new(ikigai_fs::cacheable_space(root.path())),
@@ -253,7 +245,8 @@ fn the_schedule_is_every_occurrence_of_every_session_in_order() {
     ]
     .map(|(s, t)| (s.to_owned(), t.to_owned()));
     assert_eq!(got, want);
-    assert!(h.cached(&public(), &address));
+    // A directory listing is live, so its compositions cannot safely be cached.
+    assert!(!h.cached(&public(), &address));
 }
 
 #[test]
@@ -320,4 +313,209 @@ fn sessions_of_a_class_the_caller_cannot_read_are_not_found() {
             .len(),
         3
     );
+}
+
+#[test]
+fn teacher_can_create_a_session_without_provisioning_its_id() {
+    let h = Host::new();
+    h.write(CLASS, "new-session", &lecture()).unwrap();
+}
+
+#[test]
+fn create_delete_and_live_listing_and_schedule() {
+    let h = Host::new();
+    let list = session::list_name(CLASS);
+    let schedule = session::schedule_name(CLASS);
+    assert_eq!(h.json(&public(), &list), json!([]));
+    assert_eq!(h.json(&public(), &schedule), json!([]));
+    assert!(!h.cached(&public(), &list));
+    assert!(!h.cached(&public(), &schedule));
+    let content = lecture().to_string();
+    let address = session::name(CLASS, "new");
+    let bad = h.call(
+        &writer(CLASS),
+        Verb::Sink,
+        &address,
+        &[("content", &content), ("if-none-match", "other")],
+    );
+    assert!(
+        matches!(bad, Err(Error::InvalidArgument { ref name, ref detail }) if name == "if-none-match" && detail == "Use * to create a session only when its ID is available.")
+    );
+    h.call(
+        &writer(CLASS),
+        Verb::Sink,
+        &address,
+        &[("content", &content), ("if-none-match", "*")],
+    )
+    .unwrap();
+    assert_eq!(h.json(&public(), &list), json!(["new"]));
+    assert_eq!(h.json(&public(), &schedule).as_array().unwrap().len(), 3);
+    let occurrence = session::occurrence_name(CLASS, "new", "2026-10-20");
+    h.json(&public(), &occurrence);
+    assert!(h.cached(&public(), &occurrence));
+    assert!(matches!(
+        h.call(
+            &writer(CLASS),
+            Verb::Sink,
+            &address,
+            &[("content", &content), ("if-none-match", "*")]
+        ),
+        Err(Error::Conflict(_))
+    ));
+    assert!(matches!(
+        h.call(&writer(HIDDEN), Verb::Delete, &address, &[]),
+        Err(Error::Denied(_))
+    ));
+    h.call(&writer(CLASS), Verb::Delete, &address, &[]).unwrap();
+    assert_eq!(h.json(&public(), &list), json!([]));
+    assert_eq!(h.json(&public(), &schedule), json!([]));
+    assert!(matches!(
+        h.call(&writer(CLASS), Verb::Delete, &address, &[]),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        h.call(
+            &public(),
+            Verb::Source,
+            &session::occurrence_name(CLASS, "new", "2026-10-20"),
+            &[]
+        ),
+        Err(Error::NotFound(_))
+    ));
+}
+
+#[test]
+fn create_is_atomic_and_authorized() {
+    let h = Host::new();
+    let address = session::name(CLASS, "same");
+    let content = lecture().to_string();
+    let cap = writer(CLASS);
+    let args = [("content", content.as_str()), ("if-none-match", "*")];
+    let barrier = std::sync::Barrier::new(2);
+    let (a, b) = std::thread::scope(|scope| {
+        let run = || {
+            barrier.wait();
+            h.call(&cap, Verb::Sink, &address, &args)
+        };
+        let first = scope.spawn(run);
+        let second = scope.spawn(run);
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert!(
+        matches!(
+            (&a, &b),
+            (Ok(_), Err(Error::Conflict(_))) | (Err(Error::Conflict(_)), Ok(_))
+        ),
+        "{a:?}, {b:?}"
+    );
+    for id in ["same", "absent"] {
+        assert!(matches!(
+            h.call(
+                &writer(HIDDEN),
+                Verb::Sink,
+                &session::name(CLASS, id),
+                &args
+            ),
+            Err(Error::Denied(_))
+        ));
+    }
+    assert!(h
+        .call(
+            &writer(HIDDEN),
+            Verb::Source,
+            &session::list_name(HIDDEN),
+            &[]
+        )
+        .is_ok());
+    assert!(matches!(
+        h.call(
+            &writer(CLASS),
+            Verb::Source,
+            &session::list_name(HIDDEN),
+            &[]
+        ),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        h.call(
+            &writer("other"),
+            Verb::Sink,
+            &session::name("other", "new"),
+            &args
+        ),
+        Err(Error::NotFound(_))
+    ));
+    for id in ["a.b", "a/b", "a%2Fb"] {
+        assert!(
+            h.call(&cap, Verb::Sink, &session::name(CLASS, id), &args)
+                .is_err(),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn meeting_limit_is_checked_on_write_and_reported_after_dates_grow() {
+    let h = Host::new();
+    let mut daily = lecture();
+    daily["rule"] = json!("FREQ=DAILY");
+    daily["exdates"] = json!([]);
+    h.write(CLASS, "daily", &daily).unwrap();
+    h.write(CLASS, "office", &office()).unwrap();
+    let mut long = offer("listed");
+    long["end"] = json!("2030-01-01T00:00:00Z");
+    h.call(
+        &writer(CLASS),
+        Verb::Sink,
+        &class::name(CLASS),
+        &[("content", &long.to_string())],
+    )
+    .unwrap();
+    let result = h.write(CLASS, "another", &daily);
+    assert!(
+        matches!(result, Err(Error::InvalidArgument { ref name, ref detail }) if name == "rule" && detail == "A session's rule may have at most 1,000 meetings within the class dates; shorten the rule or class dates."),
+        "{result:?}"
+    );
+    let rows = h.json(&public(), &session::schedule_name(CLASS));
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["session"], session::name(CLASS, "office"));
+    assert_eq!(rows[1]["session"], session::name(CLASS, "daily"));
+    assert_eq!(rows[1]["error"], "This session's rule has more than 1,000 meetings within the class dates; shorten the rule or class dates.");
+}
+
+#[test]
+fn class_has_at_most_two_hundred_sessions() {
+    let h = Host::new();
+    for n in 0..199 {
+        h.write(CLASS, &format!("s{n:03}"), &office()).unwrap();
+    }
+    let barrier = std::sync::Barrier::new(2);
+    let (a, b) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            barrier.wait();
+            h.write(CLASS, "last-a", &office())
+        });
+        let second = scope.spawn(|| {
+            barrier.wait();
+            h.write(CLASS, "last-b", &office())
+        });
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert!(
+        matches!(
+            (&a, &b),
+            (Ok(_), Err(Error::InvalidArgument { .. }))
+                | (Err(Error::InvalidArgument { .. }), Ok(_))
+        ),
+        "{a:?}, {b:?}"
+    );
+    let result = h.write(CLASS, "extra", &office());
+    assert!(
+        matches!(result, Err(Error::InvalidArgument { ref name, ref detail }) if name == "content" && detail == "A class may have at most 200 sessions; delete a session before adding another."),
+        "{result:?}"
+    );
+    h.write(CLASS, "s000", &office()).unwrap();
+    let ids = h.json(&public(), &session::list_name(CLASS));
+    assert_eq!(ids.as_array().unwrap().len(), 200);
 }
